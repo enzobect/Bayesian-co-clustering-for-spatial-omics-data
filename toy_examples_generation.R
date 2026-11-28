@@ -331,7 +331,7 @@ write.csv(as.matrix(as.data.frame(hex_sf) |> select(id, X, Y)), "toy_examples/bi
 register_toy <- function(toy_example) {
   directory <- paste0("toy_examples/toy_example_", toy_example$dist, "_spot_clust_", toy_example$spot_clust, "_gene_clust_", toy_example$gene_clust)
   dir.create(directory, showWarnings = FALSE)
-  write.csv(toy_example$samples[[1]], paste0(directory, "/samples.csv"))
+  write.csv(toy_example$samples[[1]], paste0(directory, "/samples.csv"), row.names = FALSE)
   if (toy_example$gene_clust == 1) {
     write.csv(gene_clust_type_1, paste0(directory, "/gene_clustering.csv"))
   } else {

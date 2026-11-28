@@ -1,18 +1,18 @@
 {
   "hyper_parameters":{
-    "R":3,
-    "K":3,
-    "mu_0": 0,
+    "R":20,
+    "K":20,
+    "mu_0": 4,
     "lambda": 1,
-    "alpha_0": 3,
+    "alpha_0": 1,
     "beta_0": 1,
-    "beta": 2,
+    "beta": 33,
     "pi":null
   },
   "paths":{
-    "path_to_values": "../toy_examples/toy_example_normal_spot_clust_1_gene_clust_1/samples.csv",
-    "path_to_adjecency": "../toy_examples/adjacency.csv",
-    "path_to_history_files":"../../potts_history_toy_examples/toy_example_normal_spot_clust_1_gene_clust_1"
+    "path_to_values": "../Data/Visium_HD_human_tissue_100/human_top500_124504bins_vals.csv",
+    "path_to_adjecency": "../Data/Visium_HD_human_tissue_100/adjecency.csv",
+    "path_to_history_files":"../../potts_history_visium_100"
   },
   "sampler":{
     "n_chains_per_beta": 4,
@@ -20,7 +20,7 @@
     "save_mu_sigma2": true
   },
   "misc":{
-    "transform_data": false
+    "transform_data": true
   }
 
 }
