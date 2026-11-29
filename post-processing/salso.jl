@@ -4,8 +4,8 @@ function perform_salso(
     group_iter::AbstractMatrix{<:Integer},
     cols;
     max_clusters::Int,
-    n_runs::Int = 16,
-    seed::Int = 123
+    n_runs::Int=16,
+    seed::Int=123
 )
     isempty(cols) && error("No samples remain after burn-in and thinning.")
 
