@@ -52,9 +52,9 @@ const AT = USE_GPU ? CuArray : Array
 # ---------------------------------------------------------------------------
 function load_data(config)::Observed_Data
     obs_values = DataFrame(CSV.File(config.paths.path_to_values))
-    adjecency  = DataFrame(CSV.File(config.paths.path_to_adjecency, header=false))
+    adjecency = DataFrame(CSV.File(config.paths.path_to_adjecency, header=false))
     return Observed_Data(DataFrames.nrow(obs_values), DataFrames.ncol(obs_values),
-                         config.misc.transform_data ? log1p.(Matrix(obs_values)) : Matrix(obs_values), Matrix(adjecency))
+        config.misc.transform_data ? log1p.(Matrix(obs_values)) : Matrix(obs_values), Matrix(adjecency))
 end
 
 function load_hyper_parameters(config, β::Real)::Hyper_Parameters
@@ -65,7 +65,7 @@ function load_hyper_parameters(config, β::Real)::Hyper_Parameters
     end
     tmp = config.hyper_parameters
     return Hyper_Parameters(tmp.R, tmp.K, tmp.mu_0, tmp.lambda, tmp.alpha_0, tmp.beta_0,
-                            Float64(β), π)
+        Float64(β), π)
 end
 
 function save_history(config, history::Vector{MCMC_State}, job::Chain_Job)
@@ -77,7 +77,7 @@ end
 # ---------------------------------------------------------------------------
 # Device data
 # ---------------------------------------------------------------------------
-struct Device_Data{M<:AbstractMatrix{FT}, V<:AbstractVector{Int32}, IM<:AbstractMatrix{Int32}}
+struct Device_Data{M<:AbstractMatrix{FT},V<:AbstractVector{Int32},IM<:AbstractMatrix{Int32}}
     N::Int
     G::Int
     Y::M                 # N×G  log1p counts
@@ -116,11 +116,11 @@ function to_device(data::Observed_Data)
     adj_pad = replace(data.adjecency, 0 => data.N + 1)
     Y = AT(FT.(data.y))
     return Device_Data(data.N, data.G, Y, Y .^ 2,
-                       [AT(Int32.(idx)) for idx in classes],
-                       [AT(Int32.(adj_pad[idx, :])) for idx in classes])
+        [AT(Int32.(idx)) for idx in classes],
+        [AT(Int32.(adj_pad[idx, :])) for idx in classes])
 end
 
-mutable struct Device_State{V<:AbstractVector{Int32}, M<:AbstractMatrix{FT}}
+mutable struct Device_State{V<:AbstractVector{Int32},M<:AbstractMatrix{FT}}
     w::V    # N spot labels
     z::V    # G gene labels
     μ::M    # R×K
@@ -220,7 +220,7 @@ end
 # ---------------------------------------------------------------------------
 function init_state(d::Device_Data, hp::Hyper_Parameters)
     return Device_State(AT(Int32.(rand(1:hp.R, d.N))), AT(Int32.(rand(1:hp.K, d.G))),
-                        AT(ones(FT, hp.R, hp.K)), AT(ones(FT, hp.R, hp.K)))
+        AT(ones(FT, hp.R, hp.K)), AT(ones(FT, hp.R, hp.K)))
 end
 
 # Copy the device state to the host for the saved history.
@@ -230,9 +230,9 @@ summarize(st::Device_State) =
     MCMC_State(UInt8.(Array(st.w)), UInt8.(Array(st.z)), [0.0;;], [0.0;;], Auxiliary_Vars())
 full_state(st::Device_State) =
     MCMC_State(UInt8.(Array(st.w)), UInt8.(Array(st.z)),
-               Float64.(Array(st.μ)), Float64.(Array(st.σ2)), Auxiliary_Vars())
+        Float64.(Array(st.μ)), Float64.(Array(st.σ2)), Auxiliary_Vars())
 
-    # Save cluster labels, block means, and block variances.
+# Save cluster labels, block means, and block variances.
 # Array transfers the values to CPU memory and creates a snapshot.
 full_state(st::Device_State) =
     MCMC_State(
@@ -268,7 +268,7 @@ function run_chain_gpu(config, d::Device_Data, hp::Hyper_Parameters, job::Chain_
         if i % 100 == 0 || i == n_iter
             el = time() - t0
             println("chain $(job.id) (β = $(hp.β), rep $(job.replicate)): iter $i/$n_iter  ($(round(el / i * 1000, digits=1)) ms/iter, ",
-                    "ETA $(round((n_iter - i) * el / i / 60, digits=1)) min)")
+                "ETA $(round((n_iter - i) * el / i / 60, digits=1)) min)")
         end
     end
     save_history(config, history, job)
@@ -280,7 +280,7 @@ function main()
     d = to_device(data)
 
     println(USE_GPU ? "Running on GPU: $(CUDA.name(CUDA.device()))" :
-                      "No working CUDA GPU found: running vectorised version on CPU")
+            "No working CUDA GPU found: running vectorised version on CPU")
     println("N = $(d.N) spots, G = $(d.G) genes, $(length(d.colors)) colour classes, precision $FT")
 
     n_iter = Int(config.sampler.n_iter)
@@ -303,6 +303,6 @@ function main()
     end
 end
 
-if abspath(PROGRAM_FILE) == @__FILE__
+if abspath(PROGRAM_FILE) in (@__FILE__, string(@__DIR__, "\\"))
     main()
 end
