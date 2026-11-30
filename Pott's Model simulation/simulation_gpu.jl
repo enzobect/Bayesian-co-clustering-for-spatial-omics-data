@@ -60,7 +60,6 @@ function load_data()::Observed_Data
     adjecency = DataFrame(CSV.File(config.paths.path_to_adjecency, header=false))
     return Observed_Data(DataFrames.nrow(obs_values), DataFrames.ncol(obs_values),
         config.misc.transform_data ? log1p.(Matrix(obs_values)) : Matrix(obs_values), Matrix(adjecency))
-        config.misc.transform_data ? log1p.(Matrix(obs_values)) : Matrix(obs_values), Matrix(adjecency))
 end
 
 function load_hyper_parameters(config, β::Real)::Hyper_Parameters
