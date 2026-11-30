@@ -32,10 +32,15 @@
 #
 # β sweep: set "beta" in config.json to a list (e.g. [1, 2, 4, 8]) and
 # "n_chains_per_beta" in "sampler"; every chain gets its own seed. Each output file
-# stores `history`, `beta`, `seed` and `replicate`, and β is also in the file name.
+# stores `history`, `beta`, `seed`, `replicate` and `preprocessing` (plus `tau2_trace`
+# and `local_variance_trace` with the horseshoe prior), and β is also in the file name.
+#
+# Data: log1p + centring/scaling as set in "misc" (see data_setup.jl).
+# Shrinkage: hyper_parameters.shrinkage = "horseshoe" (see shrinkage.jl).
 
-include("Potts_MCMC_sampler.jl")   # Observed_Data, Hyper_Parameters, MCMC_State, Auxiliary_Vars
-include("chains_setup.jl")         # Chain_Job, chain_jobs, history_file_path
+include("Potts_MCMC_sampler.jl")   # Observed_Data, Hyper_Parameters, MCMC_State, shrinkage
+include("chains_setup.jl")         # Chain_Job, chain_jobs, history_file_path, save_history
+include("data_setup.jl")           # load_observed_data, load_hyper_parameters, preprocessing
 using CUDA
 using CSV, JSON, JLD2, Dates, DataFrames
 using Random, Distributions, LinearAlgebra
@@ -45,6 +50,7 @@ const SEED = hash("MCMC sampler for the Pott's Model")
 
 
 const config = JSON.parsefile(CONFIG_FILE_PATH)
+const PREPROCESSING_TAG = preprocessing_tag(preprocessing_settings(config))
 
 const FT = Float32
 const GPU_AVAILABLE = CUDA.functional()
@@ -52,40 +58,12 @@ const USE_GPU = config.sampler.use_gpu && GPU_AVAILABLE
 const AT = USE_GPU ? CuArray : Array
 
 # ---------------------------------------------------------------------------
-# Loading (same as simulation.jl)
-# ---------------------------------------------------------------------------
-function load_data()::Observed_Data
-    obs_values = DataFrame(CSV.File(config.paths.path_to_values))
-    adjecency = DataFrame(CSV.File(config.paths.path_to_adjecency, header=false))
-    adjecency = DataFrame(CSV.File(config.paths.path_to_adjecency, header=false))
-    return Observed_Data(DataFrames.nrow(obs_values), DataFrames.ncol(obs_values),
-        config.misc.transform_data ? log1p.(Matrix(obs_values)) : Matrix(obs_values), Matrix(adjecency))
-end
-
-function load_hyper_parameters(config, β::Real)::Hyper_Parameters
-    π = config.hyper_parameters.pi
-    if isnothing(π)
-        π = ones(config.hyper_parameters.K)
-        π /= sum(π)
-    end
-    tmp = config.hyper_parameters
-    return Hyper_Parameters(tmp.R, tmp.K, tmp.mu_0, tmp.lambda, tmp.alpha_0, tmp.beta_0,
-        Float64(β), π)
-end
-
-function save_history(config, history::Vector{MCMC_State}, job::Chain_Job)
-    path = history_file_path(config, job)
-    jldsave(path; history=history, beta=job.β, seed=job.seed, replicate=job.replicate)
-    println("chain $(job.id) (β = $(job.β)): saved $(abspath(path))")
-end
-
-# ---------------------------------------------------------------------------
 # Device data
 # ---------------------------------------------------------------------------
 struct Device_Data{M<:AbstractMatrix{FT},V<:AbstractVector{Int32},IM<:AbstractMatrix{Int32}}
     N::Int
     G::Int
-    Y::M                 # N×G  log1p counts
+    Y::M                 # N×G  preprocessed values (log1p, centred)
     Y2::M                # N×G  squared values
     colors::Vector{V}    # spots of each colour class
     colors_adj::Vector{IM}  # adjacency rows of those spots; padding 0 -> N+1 (dummy spot)
@@ -130,6 +108,7 @@ mutable struct Device_State{V<:AbstractVector{Int32},M<:AbstractMatrix{FT}}
     z::V    # G gene labels
     μ::M    # R×K
     σ2::M   # R×K
+    shrink::Union{Nothing,Shrinkage_State}   # horseshoe variables (CPU), nothing = plain NIG
 end
 
 # ---------------------------------------------------------------------------
@@ -169,19 +148,21 @@ function update_μ_and_σ2_gpu!(st::Device_State, hp::Hyper_Parameters, d::Devic
     μ = similar(S1)
     σ2 = similar(S1)
     for i in eachindex(S1)
+        κ = prior_precision(hp, st.shrink, i)   # fixed λ, or 1/(τ² λ_rk) with the horseshoe
         if m[i] == 0  # empty block: posterior = prior
-            λs, μs, αs, βs = hp.λ, hp.μ0, hp.α0, hp.β0
+            λs, μs, αs, βs = κ, hp.μ0, hp.α0, hp.β0
         else
             ȳ = S1[i] / m[i]
             ss = max(S2[i] - m[i] * ȳ^2, 0.0)
-            λs = hp.λ + m[i]
-            μs = (hp.λ * hp.μ0 + m[i] * ȳ) / λs
+            λs = κ + m[i]
+            μs = (κ * hp.μ0 + m[i] * ȳ) / λs
             αs = hp.α0 + m[i] / 2
-            βs = hp.β0 + ss / 2 + (hp.λ * m[i] / (2 * λs)) * (ȳ - hp.μ0)^2
+            βs = hp.β0 + ss / 2 + (κ * m[i] / (2 * λs)) * (ȳ - hp.μ0)^2
         end
         σ2[i] = rand(InverseGamma(αs, βs))
         μ[i] = rand(Normal(μs, sqrt(σ2[i] / λs)))
     end
+    st.shrink === nothing || update_shrinkage!(st.shrink, μ, σ2, hp)
     st.μ = AT(FT.(μ))
     st.σ2 = AT(FT.(σ2))
     return nothing
@@ -225,28 +206,20 @@ end
 # ---------------------------------------------------------------------------
 function init_state(d::Device_Data, hp::Hyper_Parameters)
     return Device_State(AT(Int32.(rand(1:hp.R, d.N))), AT(Int32.(rand(1:hp.K, d.G))),
-        AT(ones(FT, hp.R, hp.K)), AT(ones(FT, hp.R, hp.K)))
+        AT(ones(FT, hp.R, hp.K)), AT(ones(FT, hp.R, hp.K)),
+        make_shrinkage(hp))
 end
 
 # Copy the device state to the host for the saved history.
 #   save_mu_sigma2 = false: only w and z (μ, σ2 replaced by 1×1 placeholders) -> small files
-#   save_mu_sigma2 = true : also μ and σ2 (needed by post-processing/caterpillar.jl)
+#   save_mu_sigma2 = true : also μ and σ2 (needed for relabelled posterior summaries,
+#                           trace plots and Moran's I of the residuals) -> larger files
+# Array transfers the values to CPU memory and creates a snapshot.
 summarize(st::Device_State) =
     MCMC_State(UInt8.(Array(st.w)), UInt8.(Array(st.z)), [0.0;;], [0.0;;], Auxiliary_Vars())
 full_state(st::Device_State) =
     MCMC_State(UInt8.(Array(st.w)), UInt8.(Array(st.z)),
         Float64.(Array(st.μ)), Float64.(Array(st.σ2)), Auxiliary_Vars())
-
-# Save cluster labels, block means, and block variances.
-# Array transfers the values to CPU memory and creates a snapshot.
-full_state(st::Device_State) =
-    MCMC_State(
-        UInt8.(Array(st.w)),
-        UInt8.(Array(st.z)),
-        Float64.(Array(st.μ)),
-        Float64.(Array(st.σ2)),
-        Auxiliary_Vars()
-    )
 
 function run_chain_gpu(config, d::Device_Data, hp::Hyper_Parameters, job::Chain_Job, n_iter::Int)
     Random.seed!(job.seed)
@@ -259,6 +232,7 @@ function run_chain_gpu(config, d::Device_Data, hp::Hyper_Parameters, job::Chain_
     # Choose which information to preserve at every iteration.
     save_parameters = Bool(get(config.sampler, "save_mu_sigma2", false))
     snapshot = save_parameters ? full_state : summarize
+    trace = st.shrink === nothing ? nothing : Shrinkage_Trace()
 
     t0 = time()
     for i in 1:n_iter
@@ -270,17 +244,21 @@ function run_chain_gpu(config, d::Device_Data, hp::Hyper_Parameters, job::Chain_
 
         # Store a separate snapshot of this iteration.
         push!(history, snapshot(st))
+        trace === nothing || record!(trace, st.shrink, save_parameters)
         if i % 100 == 0 || i == n_iter
             el = time() - t0
             println("chain $(job.id) (β = $(hp.β), rep $(job.replicate)): iter $i/$n_iter  ($(round(el / i * 1000, digits=1)) ms/iter, ",
                 "ETA $(round((n_iter - i) * el / i / 60, digits=1)) min)")
         end
     end
-    save_history(config, history, job)
+
+    extras = Dict{String,Any}("preprocessing" => PREPROCESSING_TAG)
+    trace === nothing || merge!(extras, shrinkage_extras(trace))
+    save_history(config, history, job, extras)
 end
 
 function main()
-    data = load_data()
+    data = load_observed_data(config)
     d = to_device(data)
 
     println(GPU_AVAILABLE ? "CUDA GPU found: $(CUDA.name(CUDA.device()))" :

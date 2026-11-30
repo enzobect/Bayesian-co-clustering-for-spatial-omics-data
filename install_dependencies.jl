@@ -17,5 +17,6 @@ Pkg.add([
     "NearestNeighbors",
     "Clustering",
     "CairoMakie",
-    "LaTeXStrings"
+    "LaTeXStrings",
+    "Hungarian"      # label switching: optimal relabelling of the MCMC draws
 ])

@@ -5,5 +5,6 @@ install.packages(c(
   "tidyverse",
   "ggplot2",
   "stats",
-  "jsonlite"
+  "jsonlite",
+  "pheatmap"
 ))

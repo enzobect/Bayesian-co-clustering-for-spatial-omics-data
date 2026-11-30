@@ -2,12 +2,14 @@
   "hyper_parameters": {
     "R": 20,
     "K": 20,
-    "mu_0": 4,
+    "mu_0": 0,
     "lambda": 1,
     "alpha_0": 1,
     "beta_0": 1,
     "beta": 33,
-    "pi": null
+    "pi": null,
+    "shrinkage": "none",
+    "tau2": null
   },
   "paths": {
     "path_to_values": "../Data/Visium_HD_human_tissue_100/human_top500_124504bins_vals.csv",
@@ -25,10 +27,15 @@
   },
   "postprocessing": {
     "burn_in_frac": 0.5,
-    "thin": 10
+    "thin": 10,
+    "final_partition": "salso",
+    "moran_draws": 50,
+    "n_qq_blocks": 6
   },
   "misc": {
-    "transform_data": true
+    "transform_data": true,
+    "centering": "global",
+    "scaling": "none"
   },
   "plot": {
     "base_colors": [

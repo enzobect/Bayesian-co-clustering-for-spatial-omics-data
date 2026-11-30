@@ -1,63 +1,107 @@
-include("../Pott's Model simulation/Potts_MCMC_sampler.jl")   # MCMC_State, so JLD2 can load the history
+# Trace plots ("caterpillars") of the block parameters μ_rk and σ²_rk, AFTER relabelling.
+#
+# Raw labels switch during a run and between chains, so the trace of the raw μ[5, 5] mixes
+# different biclusters. Here the post-burn-in draws (burn-in / thin from config.json) are
+# relabelled (label_switching.jl), then every iteration, burn-in included, is permuted to the
+# resulting pivot partitions and the traces of the N_BLOCKS largest biclusters are drawn, one
+# colour per chain: chains with the same β are compared on the same labelling.
+# Iterations in which the bicluster is empty are left blank (μ, σ² are prior draws there).
+#
+# Needs sampler.save_mu_sigma2 = true. Run from this folder:
+#     julia -t 4 caterpillar.jl
 include("utils.jl")
+include("label_switching.jl")
 using CairoMakie
 using LaTeXStrings
+using Statistics
 
-# arbitrary choice of the clusters for the plots
-const gene_cluster_id = 5
-const spot_cluster_id = 5
-const wide_slice_bounds = [100, 10_000]
-const zoom_slice_bounds = [1000, 1500]
+const N_BLOCKS = 4      # number of biclusters shown (largest of the relabelling partition)
+const TRACE_THIN = 1    # thinning used for the plot only
 
-function main()
-    file_paths = choose_history_files()
-    history = load_history(file_paths[1])
-
-    isempty(history) && error("The selected history is empty")
-
-    μ_size = size(history[1].μ)
-    σ_size = size(history[1].σ2)
-    if μ_size != σ_size
-        error("Inconsistent μ/σ2 dimensions in the history: $(μ_size) vs $(σ_size)")
+# Traces of block (r, k) (relabelled numbering) for one chain, streaming over its history.
+function relabelled_traces(history, spot_pivot, gene_pivot, R, K, blocks)
+    its = collect(1:TRACE_THIN:length(history))
+    μ_tr = fill(NaN, length(blocks), length(its))
+    σ_tr = fill(NaN, length(blocks), length(its))
+    for (s, t) in enumerate(its)
+        st = history[t]
+        inv_sp = invperm(match_to_pivot(st.w, spot_pivot, R))   # relabelled -> raw label
+        inv_gp = invperm(match_to_pivot(st.z, gene_pivot, K))
+        n_spots = zeros(Int, R)
+        n_genes = zeros(Int, K)
+        for a in st.w
+            n_spots[a] += 1
+        end
+        for b in st.z
+            n_genes[b] += 1
+        end
+        for (p, (r, k)) in enumerate(blocks)
+            rr, kk = inv_sp[r], inv_gp[k]
+            if n_spots[rr] > 0 && n_genes[kk] > 0
+                μ_tr[p, s] = st.μ[rr, kk]
+                σ_tr[p, s] = st.σ2[rr, kk]
+            end
+        end
     end
-    if μ_size == (1, 1)
-        error("The selected history contains summarized states with μ and σ2 set to 1×1 placeholders. " *
-            "Set sampler.save_mu_sigma2 = true and rerun the sampler, or regenerate the history with μ and σ2 preserved.")
+    return its, μ_tr, σ_tr
+end
+
+function plot_caterpillars(paths)
+    println("\nTrace plots for $(join(basename.(paths), ", "))")
+    R = Int(config.hyper_parameters.R)
+    K = Int(config.hyper_parameters.K)
+
+    # pivots from the post-burn-in draws (same as colormap.jl, so the numbering agrees)
+    post = collect_samples(paths)
+    post.μ === nothing && error("The selected histories contain summarized states with μ and σ2 set to 1×1 placeholders. " *
+                                "Set sampler.save_mu_sigma2 = true and rerun the sampler.")
+    spot_rl = relabel_draws(post.w, R)
+    gene_rl = relabel_draws(post.z, K)
+    spot_labels, spot_ids = compact_partition(spot_rl.partition)
+    gene_labels, gene_ids = compact_partition(gene_rl.partition)
+
+    # largest biclusters (a, b) of the relabelling partition, in compact numbering
+    spot_n = [count(==(a), spot_labels) for a in eachindex(spot_ids)]
+    gene_n = [count(==(b), gene_labels) for b in eachindex(gene_ids)]
+    ab = sort(vec([(a, b) for a in eachindex(spot_ids), b in eachindex(gene_ids)]);
+        by=x -> -spot_n[x[1]] * gene_n[x[2]])
+    ab = ab[1:min(N_BLOCKS, length(ab))]
+    blocks = [(spot_ids[a], gene_ids[b]) for (a, b) in ab]   # relabelled labels in 1:R, 1:K
+
+    fig = Figure(size=(380 * length(blocks), 640))
+    axes_μ = [Axis(fig[1, p]; title="spot cluster $a × gene cluster $b", ylabel=L"\mu", xlabel="iteration")
+              for (p, (a, b)) in enumerate(ab)]
+    axes_σ = [Axis(fig[2, p]; ylabel=L"\sigma^2", xlabel="iteration", yscale=log10)
+              for p in eachindex(ab)]
+    for (c, path) in enumerate(paths)
+        history = load_history(path)
+        its, μ_tr, σ_tr = relabelled_traces(history, spot_rl.partition, gene_rl.partition, R, K, blocks)
+        for p in eachindex(blocks)
+            lines!(axes_μ[p], its, μ_tr[p, :]; linewidth=1, label="chain $c")
+            lines!(axes_σ[p], its, σ_tr[p, :]; linewidth=1)
+        end
+        if c == 1   # end of the burn-in
+            burn = floor(Int, BURN_IN_FRAC * length(history))
+            for p in eachindex(blocks)
+                vlines!(axes_μ[p], [burn]; color=:black, linestyle=:dash, linewidth=1)
+                vlines!(axes_σ[p], [burn]; color=:black, linestyle=:dash, linewidth=1)
+            end
+        end
     end
-    spot_clusters, gene_clusters = μ_size
-    if spot_cluster_id > spot_clusters
-        error("spot_cluster_id=$spot_cluster_id is outside μ/σ2 dimension 1:$spot_clusters")
-    end
-    if gene_cluster_id > gene_clusters
-        error("gene_cluster_id=$gene_cluster_id is outside μ/σ2 dimension 1:$gene_clusters")
-    end
-
-
-    μ_vals = [state.μ[spot_cluster_id, gene_cluster_id] for state in history]
-    σ_vals = [state.σ2[spot_cluster_id, gene_cluster_id] for state in history]
-
-    wide_start = clamp(wide_slice_bounds[1], 1, length(history))
-    wide_stop = clamp(wide_slice_bounds[2], wide_start, length(history))
-    zoom_start = clamp(zoom_slice_bounds[1], 1, length(history))
-    zoom_stop = clamp(zoom_slice_bounds[2], zoom_start, length(history))
-    wide_slice = range(wide_start, wide_stop)
-    zoomed_in_slice = range(zoom_start, zoom_stop)
-
-    fig = Figure()
-    ax1 = Axis(fig[1, 1], title=L"\text{Caterpillar wide view}(\mu)")
-    ax2 = Axis(fig[1, 2], title=L"\text{Caterpillar stretched view}(\mu)")
-    ax3 = Axis(fig[2, 1], title=L"\text{Caterpillar wide view}(\sigma^2)")
-    ax4 = Axis(fig[2, 2], title=L"\text{Caterpillar stretched view}(\sigma^2)")
-
-    lines!(ax1, wide_slice, μ_vals[wide_slice])
-    lines!(ax2, zoomed_in_slice, μ_vals[zoomed_in_slice])
-
-    lines!(ax3, wide_slice, σ_vals[wide_slice])
-    lines!(ax4, zoomed_in_slice, σ_vals[zoomed_in_slice])
+    length(paths) > 1 && Legend(fig[3, 1:length(blocks)], axes_μ[1]; orientation=:horizontal, framevisible=false)
 
     mkpath(FIGURES_DIR)
-    save(joinpath(FIGURES_DIR, "caterpilars.png"), fig)
+    stem = splitext(basename(paths[1]))[1]
+    length(paths) > 1 && (stem = replace(stem, r"_chain.*" => "") * "_merged")
+    out = joinpath(FIGURES_DIR, "$(stem)_caterpillars.png")
+    save(out, fig)
+    println("Saved $(abspath(out))")
+end
 
+function main()
+    for paths in choose_history_groups()
+        plot_caterpillars(paths)
+    end
 end
 
 if abspath(PROGRAM_FILE) == @__FILE__

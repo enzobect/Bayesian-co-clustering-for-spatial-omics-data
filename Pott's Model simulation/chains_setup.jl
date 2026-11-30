@@ -5,7 +5,7 @@
 #   "hyper_parameters": { "beta": [1, 2, 4, 8] }   -> a sweep over several β
 #   "sampler": { "n_chains_per_beta": 3 }          -> chains (different seeds) for each β
 # (the old key "n_chains" still works as a fallback for "n_chains_per_beta")
-using Random, Printf, Dates
+using Random, Printf, Dates, JLD2
 
 struct Chain_Job
     id::Int          # global chain id (1..n_betas*n_chains_per_beta)
@@ -52,6 +52,25 @@ function history_file_path(config, job::Chain_Job)
     mkpath(dir_path)
     timestamp = Dates.format(now(), "yyyy-mm-dd_HH-MM-SS")
     return joinpath(dir_path, "states_beta$(beta_tag(job.β))_chain$(job.replicate)_$(timestamp).jld2")
+end
+
+"""
+Saves the chain: `history` (Vector{MCMC_State}), `beta`, `seed`, `replicate`, plus the
+entries of `extras` (e.g. "preprocessing", "tau2_trace", "local_variance_trace").
+"""
+function save_history(config, history, job::Chain_Job, extras::AbstractDict=Dict{String,Any}())
+    path = history_file_path(config, job)
+    jldopen(path, "w") do f
+        f["history"] = history
+        f["beta"] = job.β
+        f["seed"] = job.seed
+        f["replicate"] = job.replicate
+        for (key, value) in extras
+            f[key] = value
+        end
+    end
+    println("chain $(job.id) (β = $(job.β)): saved $(abspath(path))")
+    return path
 end
 
 function print_jobs(jobs::Vector{Chain_Job})

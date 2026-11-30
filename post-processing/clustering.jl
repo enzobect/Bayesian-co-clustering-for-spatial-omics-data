@@ -1,5 +1,5 @@
-include("../Pott's Model simulation/Potts_MCMC_sampler.jl")
-using Clustering   # hclust, cutree
+# (the sampler types are included once, by utils.jl)
+using Clustering   # hclust, cutree, randindex
 const MIN_CLUSTER_FRAC = 0.005        # branches smaller than this fraction of the spots (min. 10 spots)
 const K_SEARCH       = 2:15           # candidate k for the automatic (largest-gap) choice
 const N_CLUSTERS     = nothing        # set e.g. 6 to override the automatic choice

@@ -8,24 +8,25 @@ editor_options:
   chunk_output_type: console
 ---
 
-```{rsetup, include=TRUE}
+```{r setup, include=FALSE}
 knitr::opts_chunk$set(echo = TRUE, warning = FALSE)
 ```
 
 # Packages
 
-```{r pressure, results = 'markup'}
+```{r packages, results = 'markup'}
 if(!require(pheatmap)) install.packages("pheatmap")
 library(pheatmap)
+library(readr)   # read_csv
 
 ```
 
 ## Cleaning the dataset
 
-```{r pressure, results = 'markup'}
-data1 <- read_csv("/Users/enzobect/Documents/Bayesian-co-clustering-for-spatial-omics-data/Data/data_processed/mouse_brain_4700_bin_centers.csv")
+```{r import-data, results = 'markup'}
+data1 <- read_csv("../Data/data_processed/mouse_brain_4700_bin_centers.csv")
 
-data2 <- read_csv("/Users/enzobect/Documents/Bayesian-co-clustering-for-spatial-omics-data/Data/data_processed/mouse_brain_top500_4700bins_vals.csv")
+data2 <- read_csv("../Data/data_processed/mouse_brain_top500_4700bins_vals.csv")
 
 
 

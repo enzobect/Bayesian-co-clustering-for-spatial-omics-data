@@ -8,15 +8,16 @@ editor_options:
   chunk_output_type: console
 ---
 
-```{rsetup, include=TRUE}
+```{r setup, include=FALSE}
 knitr::opts_chunk$set(echo = TRUE, warning = FALSE)
 ```
 
 # Packages
 
-```{r pressure, results = 'markup'}
+```{r packages, results = 'markup'}
 if(!require(pheatmap)) install.packages("pheatmap")
 library(pheatmap)
+library(readr)   # read_csv
 
 ```
 
@@ -26,10 +27,10 @@ The goal here is, at first, compute the algorithm as it is written in the articl
 
 ## We import the data
 
-```{r pressure, results = 'markup'}
-data1 <- read_csv("/Users/enzobect/Documents/Bayesian-co-clustering-for-spatial-omics-data/Data/data_processed/mouse_brain_4700_bin_centers.csv")
+```{r import-data, results = 'markup'}
+data1 <- read_csv("../Data/data_processed/mouse_brain_4700_bin_centers.csv")
 
-data2 <- read_csv("/Users/enzobect/Documents/Bayesian-co-clustering-for-spatial-omics-data/Data/data_processed/mouse_brain_top500_4700bins_vals.csv")
+data2 <- read_csv("../Data/data_processed/mouse_brain_top500_4700bins_vals.csv")
 
 
 
@@ -49,7 +50,7 @@ $\mu_{rk} \sim \text{Gamma}(\alpha_{\mu},\beta_{\mu})$ where $\alpha_{\mu} = \be
 
 This is the exact simulation but ...
 
-```{r pressure, results = 'markup'}
+```{r simulate-poisson, results = 'markup'}
 
 
 
@@ -68,7 +69,7 @@ poisson_lambda <- outer(si, gj, "*") * mu_rk
 
 max(poisson_lambda)
 
-y<-rpois(n=length(s) * length(g),lambda = poisson_lambda)
+y<-rpois(n=length(poisson_lambda),lambda = poisson_lambda) # one draw per (spot, gene)
 head(y,50)
 ```
 
@@ -80,7 +81,7 @@ $g_j = \frac{\sum_{i=1}^N y_{ij}}{N_{spot}}$ means "On average, this gene produc
 
 $g_j = \frac{\sum_{i=1}^N y_{ij}}{\sum_{j=1}^W \sum_{i=1}^N y_{ij}}$ means "the ratio of the presence of this gene on the tissue according to the presence of the others ones".
 
-```{r pressure, results='markup'}
+```{r simulate-gj-variants, results='markup'}
 
 si<- rowSums(data2)/sum(data2) # s is a vector st s[i] = si
 N<-ncol(data2)
@@ -160,7 +161,7 @@ We search, how similar is the distribution of the genes according to both of the
 
 Spoiler : we remark that the top 10 is similar and is is also similar to the real data.
 
-```{r pressure, results = 'markup'}
+```{r compare-gene-ranking, results = 'markup'}
 
 g_sim<-colSums(y_sim)
 g_sim2<-colSums(y_sim2)
@@ -192,7 +193,7 @@ $P(z)$
 
 $P(w) = \pi_0^{w_{0}}*(1-\pi_0)^{w-w_{0}}* \frac{\gamma^R*\prod_{r=1}^R{\text{Gamma}(w_r)}}{\prod_{j=1}^{w-w_0}(\gamma+j-1)}$ where $\pi_{0} \sim \beta(\alpha_\pi,\beta_\pi)$ . Gamma depends on the number of spots in the data and the number of cluster K that we want to reach. If gamma increases the probability of a new cluster increases too.
 
-```{r pressure, results = 'markup'}
+```{r polya-urn-prior, results = 'markup'}
 
 gamma_parameter<-c(0.1,0.2,0.5,1,2,5)
 

@@ -39,18 +39,28 @@ struct Hyper_Parameters
     # z
     # probabilities for the multinomial prior
     π::Vector{Float64}
+    # shrinkage prior on the block means (see shrinkage.jl)
+    shrinkage::Symbol   # :none -> μ | σ² ~ N(μ0, σ²/λ) with fixed λ; :horseshoe
+    τ2_fixed::Float64   # horseshoe global variance τ²; NaN -> learned (half-Cauchy on τ)
 end
 
+include("shrinkage.jl")   # Shrinkage_State, prior_precision, update_shrinkage!
+
+"""
+Gibbs update of the block parameters (μ_rk, σ²_rk) from their Normal-Inverse-Gamma full
+conditional. With a shrinkage prior (`shrink` not `nothing`) the prior precision of each
+block is 1/(τ² λ_rk) instead of the fixed λ, and the shrinkage variables are updated after.
+"""
 function update_μ_and_σ2!(
     state::MCMC_State,
     hyper_parameters::Hyper_Parameters,
-    data::Observed_Data
+    data::Observed_Data,
+    shrink::Union{Nothing,Shrinkage_State}=nothing
 )
     R = hyper_parameters.R
     K = hyper_parameters.K
 
     μ0 = hyper_parameters.μ0
-    λ = hyper_parameters.λ
     α0 = hyper_parameters.α0
     β0 = hyper_parameters.β0
 
@@ -61,6 +71,9 @@ function update_μ_and_σ2!(
         for k in 1:K
             spots = cluster_to_spots[r]
             genes = cluster_to_genes[k]
+
+            # prior precision multiplier of this block
+            λ = prior_precision(hyper_parameters, shrink, r, k)
 
             # Number of observations in this block
             m = length(spots) * length(genes)
@@ -100,6 +113,8 @@ function update_μ_and_σ2!(
             )
         end
     end
+
+    shrink === nothing || update_shrinkage!(shrink, state.μ, state.σ2, hyper_parameters)
 
     return nothing
 end
