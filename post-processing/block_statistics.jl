@@ -14,13 +14,13 @@ function block_statistics(
         error("Gene labels do not match the number of data columns.")
 
     results = DataFrame(
-        spot_cluster = Int[],
-        gene_cluster = Int[],
-        n_spots = Int[],
-        n_genes = Int[],
-        n_values = Int[],
-        mean_expression = Union{Missing, Float64}[],
-        variance_expression = Union{Missing, Float64}[]
+        spot_cluster=Int[],
+        gene_cluster=Int[],
+        n_spots=Int[],
+        n_genes=Int[],
+        n_values=Int[],
+        mean_expression=Union{Missing,Float64}[],
+        variance_expression=Union{Missing,Float64}[]
     )
 
     for r in sort(unique(spot_labels))

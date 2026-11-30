@@ -10,27 +10,16 @@ include("clustering.jl")
 include("salso.jl")
 include("block_statistics.jl")
 
-#TODO: move to a more appropriate module/config file
-const LINKAGE        = :average       # :average (UPGMA) is the usual choice for 1 - P
+const BASE_COLORS    = config.plot.base_colors
+const HEX_SCALE      = config.plot.hex_scale        # <1 shrinks hexagons slightly to leave gaps
+const FLIP_Y         = config.plot.flip_y           # true: y increases upwards, like a normal scatter plot
 
-const SAMPLER_CONFIG_PATH = joinpath(
-    @__DIR__, "..", "Pott's Model simulation", "config.json"
-)
-
-const BASE_COLORS = ["#4E79A7", "#F28E2B", "#E15759", "#76B7B2", "#59A14F",
-                     "#EDC948", "#B07AA1", "#FF9DA7", "#9C755F", "#BAB0AC"]
-const HEX_SCALE      = 1.0            # <1 shrinks hexagons slightly to leave gaps
-const FLIP_Y         = true           # true: y increases upwards, like a normal scatter plot
-
-const BURN_IN_FRAC   = 0.5            # discard the first 50 % of iterations
-const THIN           = 10              # keep every THIN-th iteration after burn-in
+const BURN_IN_FRAC   = config.sampler.burn_in_frac  # discard the first 50 % of iterations
+const THIN           = config.sampler.thin          # keep every THIN-th iteration after burn-in
 
 # Load the expression data using the sampler configuration.
-function load_expression_data(config, config_path)
-    expression_file = normpath(joinpath(
-        dirname(config_path),
-        config.paths.path_to_values
-    ))
+function load_expression_data()
+    expression_file = config.paths.path_to_values
 
     expression_df = CSV.read(expression_file, DataFrame)
     y = Matrix{Float64}(expression_df)
@@ -299,8 +288,7 @@ function append_summary_row(stem, info, k, loss, gene_k, gene_loss)
 end
 
 function main()
-    config = JSON.parsefile(SAMPLER_CONFIG_PATH)
-    y = load_expression_data(config, SAMPLER_CONFIG_PATH)
+    y = load_expression_data()
     coords_df = CSV.read(COORDS_FILE, DataFrames.DataFrame)
     coords = Float64.(Matrix(coords_df[:, 2:3]))
 

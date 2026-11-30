@@ -40,20 +40,26 @@ using CUDA
 using CSV, JSON, JLD2, Dates, DataFrames
 using Random, Distributions, LinearAlgebra
 
-const CONFIG_FILE_PATH = "config.json"
+const CONFIG_FILE_PATH = "../config.json"
 const SEED = hash("MCMC sampler for the Pott's Model")
 
+
+const config = JSON.parsefile(CONFIG_FILE_PATH)
+
 const FT = Float32
-const USE_GPU = CUDA.functional()
+const GPU_AVAILABLE = CUDA.functional()
+const USE_GPU = config.sampler.use_gpu && GPU_AVAILABLE
 const AT = USE_GPU ? CuArray : Array
 
 # ---------------------------------------------------------------------------
 # Loading (same as simulation.jl)
 # ---------------------------------------------------------------------------
-function load_data(config)::Observed_Data
+function load_data()::Observed_Data
     obs_values = DataFrame(CSV.File(config.paths.path_to_values))
     adjecency = DataFrame(CSV.File(config.paths.path_to_adjecency, header=false))
+    adjecency = DataFrame(CSV.File(config.paths.path_to_adjecency, header=false))
     return Observed_Data(DataFrames.nrow(obs_values), DataFrames.ncol(obs_values),
+        config.misc.transform_data ? log1p.(Matrix(obs_values)) : Matrix(obs_values), Matrix(adjecency))
         config.misc.transform_data ? log1p.(Matrix(obs_values)) : Matrix(obs_values), Matrix(adjecency))
 end
 
@@ -275,12 +281,13 @@ function run_chain_gpu(config, d::Device_Data, hp::Hyper_Parameters, job::Chain_
 end
 
 function main()
-    config = JSON.parsefile(CONFIG_FILE_PATH)
-    data = load_data(config)
+    data = load_data()
     d = to_device(data)
 
-    println(USE_GPU ? "Running on GPU: $(CUDA.name(CUDA.device()))" :
-            "No working CUDA GPU found: running vectorised version on CPU")
+    println(GPU_AVAILABLE ? "CUDA GPU found: $(CUDA.name(CUDA.device()))" :
+            "No working CUDA GPU found")
+    println(USE_GPU ? "Running on GPU" :
+            "Running vectorised version on CPU")
     println("N = $(d.N) spots, G = $(d.G) genes, $(length(d.colors)) colour classes, precision $FT")
 
     n_iter = Int(config.sampler.n_iter)

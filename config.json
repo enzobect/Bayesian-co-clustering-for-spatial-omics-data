@@ -1,0 +1,47 @@
+{
+  "hyper_parameters": {
+    "R": 20,
+    "K": 20,
+    "mu_0": 4,
+    "lambda": 1,
+    "alpha_0": 1,
+    "beta_0": 1,
+    "beta": 33,
+    "pi": null
+  },
+  "paths": {
+    "path_to_values": "../Data/Visium_HD_human_tissue_100/human_top500_124504bins_vals.csv",
+    "path_to_adjecency": "../Data/Visium_HD_human_tissue_100/adjecency.csv",
+    "path_to_history_files": "../../potts_history_visium_100",
+    "path_to_final_figure": "../../figures_visium_100",
+    "path_to_diagnostics": "../../posterior_loss_visium_100",
+    "path_to_bin_centers": "../Data/Visium_HD_human_tissue_100/hex_coords.csv"
+  },
+  "sampler": {
+    "n_chains_per_beta": 4,
+    "n_iter": 1e4,
+    "save_mu_sigma2": true,
+    "use_gpu": true,
+    "burn_in_frac": 0.5,
+    "thin": 10
+  },
+  "misc": {
+    "transform_data": true
+  },
+  "plot": {
+    "base_colors": [
+      "#4E79A7",
+      "#F28E2B",
+      "#E15759",
+      "#76B7B2",
+      "#59A14F",
+      "#EDC948",
+      "#B07AA1",
+      "#FF9DA7",
+      "#9C755F",
+      "#BAB0AC"
+    ],
+    "hex_scale": 1.0,
+    "flip_y": true
+  }
+}
