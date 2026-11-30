@@ -20,12 +20,29 @@ To resolve dependencies R package dependencies, run the code from file `install_
 
 The whole configuration is done in the JSON file `config.json` structured in this way:
 - `hyper_parameters`: parameters of the statistical model used for the MCMC
-    - `R`: number of spot (row) clusters
-    - `K`: number of gene (column) clusters
-    - `mu_0`, `lambda`, `alpha_0`, `beta_0`: hyper parameters from the Normal-Inverse-Gamma (NIG) prior
-    - `beta`: parameter from the Pott's Model, can be specified as a list in order to test different values in parallel
-    - `pi`: prior distribution of gene clusters, if `null` then gives the uniform distribution
+  - `R`: number of spot (row) clusters
+  - `K`: number of gene (column) clusters
+  - `mu_0`, `lambda`, `alpha_0`, `beta_0`: hyper parameters from the Normal-Inverse-Gamma (NIG) prior
+  - `beta`: parameter from the Pott's Model, can be specified as a list in order to test different values in parallel
+  - `pi`: prior distribution of gene clusters, if `null` then gives the uniform distribution
 - `paths`: paths to data sources and target directories for outputs
-    - `path_to_values`: path to the file containing the data matrix
-    - `path_to_adjecency`: path to the file containing the adjacency lists
-    - `path_to_history_files`: path to the directory for the chains iterations
+  - `path_to_values`: path to the file containing the data matrix
+  - `path_to_adjecency`: path to the file containing the adjacency lists
+  - `path_to_history_files`: path to the directory for the chains iterations
+  - `path_to_final_figures`: path to the figures obtained after postprocessing
+  - `path_to_diagnostics`: path to postprocessed files
+  - `path_to_bin_centers`: file containing $XY$ coordinates of spots (bin centers)
+- `sampler`: configuration for the Gibbs sampler
+  - `n_chains_per_beta`: number of chains; if several beta are provided, it can be specified as a list of respective number of chains per beta
+  - `n_iter`: total number of iterations done by each Gibbs sampler chain
+  - `save_mu_sigma2`: boolean, if true, saves values of block means and variances for each iteration
+  - `use_gpu`: boolean, if true, uses CUDA cores to run the iterations of the Gibbs sampler if available
+- `postprocessing`: post-processing configuration
+  - `burn_in_frac`: fraction (between 0 and 1) of first Gibbs sampler iterations to discard
+  - `thin`: keeping every `thin`-th iterations
+- `misc`: miscellaneous parameters
+  - `transform_data`: boolean, if true, applies the centred log transform to the data: $$x_{i,j} \mapsto y_{i,j}=\log(1+x_{i,j})-\frac{1}{I \times J}\sum_{i',j'} \log(1+x_{i',j'})$$
+- `plot`: configuration for final plots
+  - `base_colors`: a list of colors used for clusters, automatically completed if there are more clusters than colors
+  - `hex_scale`: by default at 1.0, <1 shrinks hexagons slightly to leave gaps
+  - `flip_y`: boolean, if true, flips the $y$ axis from up to down

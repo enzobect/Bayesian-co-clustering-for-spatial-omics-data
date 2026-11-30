@@ -4,7 +4,7 @@ const CONFIG_FILE_PATH = "../config.json"
 
 const config = JSON.parsefile(CONFIG_FILE_PATH)
 
-const FIGURES_DIR = config.paths.path_to_final_figure
+const FIGURES_DIR = config.paths.path_to_final_figures
 const DIAGNOSTICS_DIR = config.paths.path_to_diagnostics
 const COORDS_FILE = config.paths.path_to_bin_centers
 const RESULTS_DIR = config.paths.path_to_history_files

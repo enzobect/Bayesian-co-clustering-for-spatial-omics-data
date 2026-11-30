@@ -4,5 +4,6 @@ install.packages(c(
   "spdep",
   "tidyverse",
   "ggplot2",
-  "stats"
+  "stats",
+  "jsonlite"
 ))

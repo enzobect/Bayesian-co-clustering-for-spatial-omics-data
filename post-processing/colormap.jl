@@ -14,8 +14,8 @@ const BASE_COLORS    = config.plot.base_colors
 const HEX_SCALE      = config.plot.hex_scale        # <1 shrinks hexagons slightly to leave gaps
 const FLIP_Y         = config.plot.flip_y           # true: y increases upwards, like a normal scatter plot
 
-const BURN_IN_FRAC   = config.sampler.burn_in_frac  # discard the first 50 % of iterations
-const THIN           = config.sampler.thin          # keep every THIN-th iteration after burn-in
+const BURN_IN_FRAC   = config.postprocessing.burn_in_frac  # discard the first 50 % of iterations
+const THIN           = config.postprocessing.thin          # keep every THIN-th iteration after burn-in
 
 # Load the expression data using the sampler configuration.
 function load_expression_data()
