@@ -10,31 +10,33 @@ include("clustering.jl")
 include("salso.jl")
 include("block_statistics.jl")
 
-const BASE_COLORS    = config.plot.base_colors
-const HEX_SCALE      = config.plot.hex_scale        # <1 shrinks hexagons slightly to leave gaps
-const FLIP_Y         = config.plot.flip_y           # true: y increases upwards, like a normal scatter plot
+const BASE_COLORS = config.plot.base_colors
+const HEX_SCALE = config.plot.hex_scale        # <1 shrinks hexagons slightly to leave gaps
+const FLIP_Y = config.plot.flip_y           # true: y increases upwards, like a normal scatter plot
 
-const BURN_IN_FRAC   = config.postprocessing.burn_in_frac  # discard the first 50 % of iterations
-const THIN           = config.postprocessing.thin          # keep every THIN-th iteration after burn-in
+const BURN_IN_FRAC = config.postprocessing.burn_in_frac  # discard the first 50 % of iterations
+const THIN = config.postprocessing.thin          # keep every THIN-th iteration after burn-in
 
 # Load the expression data using the sampler configuration.
 function load_expression_data()
     expression_file = config.paths.path_to_values
 
     expression_df = CSV.read(expression_file, DataFrame)
+    gene_names = names(expression_df)
     y = Matrix{Float64}(expression_df)
 
-    misc = get(config, "misc", Dict{String, Any}())
+    misc = get(config, "misc", Dict{String,Any}())
     transform_data = Bool(get(misc, "transform_data", true))
 
     if transform_data
-        y = log1p.(y)
+        y = log1p.(y)  # log1p transformation
+        y = y .- mean(y)  # center
     end
 
     println("Expression data: $expression_file")
-    println("Apply log1p transformation: $transform_data")
+    println("Apply centred log1p transformation: $transform_data")
 
-    return y
+    return gene_names, y
 end
 
 function hsl_hex(h, s, l)
@@ -42,7 +44,7 @@ function hsl_hex(h, s, l)
     x = c * (1 - abs(mod(h / 60, 2) - 1))
     m = l - c / 2
     r, g, b = h < 60 ? (c, x, 0) : h < 120 ? (x, c, 0) : h < 180 ? (0, c, x) :
-              h < 240 ? (0, x, c) : h < 300 ? (x, 0, c) : (c, 0, x)
+                                                         h < 240 ? (0, x, c) : h < 300 ? (x, 0, c) : (c, 0, x)
     return @sprintf("#%02X%02X%02X", round(Int, 255 * (r + m)), round(Int, 255 * (g + m)), round(Int, 255 * (b + m)))
 end
 
@@ -73,20 +75,23 @@ function hex_geometry(coords::Matrix{Float64})
     return d / sqrt(3), theta0, d
 end
 
-function write_honeycomb_svg(path, coords, labels, colors; title = "")
+function write_honeycomb_svg(path, coords, labels, colors; title="")
     R, theta0, _ = hex_geometry(coords)
     R *= HEX_SCALE
     vang = [theta0 + pi / 6 + m * pi / 3 for m in 0:5]
     vx = R .* cos.(vang)
     vy = R .* sin.(vang)
 
-    xmin, xmax = extrema(coords[:, 1]); ymin, ymax = extrema(coords[:, 2])
+    xmin, xmax = extrema(coords[:, 1])
+    ymin, ymax = extrema(coords[:, 2])
     pad = 1.2 * R
     plot_w = 900.0
     s = plot_w / (xmax - xmin + 2pad)
     plot_h = (ymax - ymin + 2pad) * s
-    top = 40.0; legend_w = 170.0
-    W = plot_w + legend_w + 20; H = max(plot_h, 30.0 + 22 * length(colors)) + top + 20
+    top = 40.0
+    legend_w = 170.0
+    W = plot_w + legend_w + 20
+    H = max(plot_h, 30.0 + 22 * length(colors)) + top + 20
 
     tx(x) = (x - xmin + pad) * s
     ty(y) = FLIP_Y ? top + (ymax - y + pad) * s : top + (y - ymin + pad) * s
@@ -144,37 +149,37 @@ function write_posterior_report(
         println(io, "gene_clusters = $gene_k")
         println(io, "gene_posterior_expected_VI_loss = $gene_loss")
         println(io, "\nBLOCK STATISTICS")
-println(io, "Empirical statistics conditional on the final SALSO partitions.")
-println(io, "Means are sample averages; variances use denominator n - 1.")
-println(io, "The parameter prior is not directly used in these calculations.")
-println(io, "Cluster-assignment uncertainty is not included.")
+        println(io, "Empirical statistics conditional on the final SALSO partitions.")
+        println(io, "Means are sample averages; variances use denominator n - 1.")
+        println(io, "The parameter prior is not directly used in these calculations.")
+        println(io, "Cluster-assignment uncertainty is not included.")
 
-println(io, "\nspot_cluster\tgene_cluster\tn_spots\tn_genes\tn_values\tmean_expression\tvariance_expression")
+        println(io, "\nspot_cluster\tgene_cluster\tn_spots\tn_genes\tn_values\tmean_expression\tvariance_expression")
 
-for row in eachrow(block_stats)
-    println(
-        io,
-        join((
-            row.spot_cluster,
-            row.gene_cluster,
-            row.n_spots,
-            row.n_genes,
-            row.n_values,
-            row.mean_expression,
-            row.variance_expression
-        ), '\t')
-    )
-end
+        for row in eachrow(block_stats)
+            println(
+                io,
+                join((
+                    row.spot_cluster,
+                    row.gene_cluster,
+                    row.n_spots,
+                    row.n_genes,
+                    row.n_values,
+                    row.mean_expression,
+                    row.variance_expression
+                ), '\t')
+            )
+        end
     end
 end
 
 # history_paths: one file, or several chains with the same β that are merged
-function process_history(history_paths, coords, y, config)
+function process_history(history_paths, coords, y, gene_names, config)
     println("\nProcessing $(join(basename.(history_paths), ", "))")
     infos = load_run_info.(history_paths)
-    info = (beta = infos[1].beta,
-            seed = join([i.seed for i in infos], ", "),
-            replicate = join([i.replicate for i in infos], ", "))
+    info = (beta=infos[1].beta,
+        seed=join([i.seed for i in infos], ", "),
+        replicate=join([i.replicate for i in infos], ", "))
     println("   β = $(info.beta), seed = $(info.seed), replicate = $(info.replicate)")
 
     # burn-in and thinning in each chain, then put the chains one after the other
@@ -189,7 +194,7 @@ function process_history(history_paths, coords, y, config)
         # choose a subset
         max_iters = size(chain_iter, 2)
         burn = floor(Int, BURN_IN_FRAC * max_iters)
-        chain_cols = (burn + 1):THIN:max_iters
+        chain_cols = (burn+1):THIN:max_iters
         @printf("   %d iterations; keeping %d samples (burn-in %d, thin %d)\n", max_iters, length(chain_cols), burn, THIN)
 
         push!(spot_samples, chain_iter[:, chain_cols])
@@ -214,9 +219,9 @@ function process_history(history_paths, coords, y, config)
     R_MCMC = Int(config.hyper_parameters.R)
 
     labels, k, expected_loss = perform_salso(
-    group_iter,
-    cols;
-    max_clusters = R_MCMC
+        group_iter,
+        cols;
+        max_clusters=R_MCMC
     )
 
     # Display the number of clusters and the loss
@@ -230,11 +235,25 @@ function process_history(history_paths, coords, y, config)
     gene_labels, gene_k, gene_loss = perform_salso(
         gene_iter,
         cols;
-        max_clusters = K_MCMC
+        max_clusters=K_MCMC
     )
 
     println("SALSO selected $gene_k gene clusters")
     println("Gene posterior expected VI loss: $gene_loss")
+
+    # Saving final biclustering
+
+    mkpath(DIAGNOSTICS_DIR)
+
+    CSV.write(
+        joinpath(DIAGNOSTICS_DIR, "$(stem)_spot_clustering.csv"),
+        labels
+    )
+
+    CSV.write(
+        joinpath(DIAGNOSTICS_DIR, "$(stem)_gene_clustering.csv"),
+        DataFrame(name=gene_names, cluster=gene_labels)
+    )
 
     # Calculate statistics for the final SALSO blocks.
     block_stats = block_statistics(y, labels, gene_labels)
@@ -250,13 +269,13 @@ function process_history(history_paths, coords, y, config)
         coords,
         labels,
         colors;
-        title = "Pott's Model's spot clusters (β = $(info.beta), chain $(info.replicate), k = $k)"
+        title="Pott's Model's spot clusters (β = $(info.beta), chain $(info.replicate), k = $k)"
     )
 
-    mkpath(DIAGNOSTICS_DIR)
+
     CSV.write(
-    joinpath(DIAGNOSTICS_DIR, "$(stem)_block_statistics.csv"),
-    block_stats
+        joinpath(DIAGNOSTICS_DIR, "$(stem)_block_statistics.csv"),
+        block_stats
     )
     write_posterior_report(
         joinpath(DIAGNOSTICS_DIR, "$(stem)_posterior_loss.txt"),
@@ -280,20 +299,20 @@ end
 # one row per processed chain: compare β values / chains at a glance
 function append_summary_row(stem, info, k, loss, gene_k, gene_loss)
     path = joinpath(DIAGNOSTICS_DIR, "beta_summary.csv")
-    row = DataFrame(file = stem, beta = info.beta, replicate = info.replicate,
-                    seed = info.seed, spot_clusters = k, spot_VI_loss = loss,
-                    gene_clusters = gene_k, gene_VI_loss = gene_loss)
-    CSV.write(path, row; append = isfile(path))
+    row = DataFrame(file=stem, beta=info.beta, replicate=info.replicate,
+        seed=info.seed, spot_clusters=k, spot_VI_loss=loss,
+        gene_clusters=gene_k, gene_VI_loss=gene_loss)
+    CSV.write(path, row; append=isfile(path))
     println("Appended to summary: $(abspath(path))")
 end
 
 function main()
-    y = load_expression_data()
+    gene_names, y = load_expression_data()
     coords_df = CSV.read(COORDS_FILE, DataFrames.DataFrame)
     coords = Float64.(Matrix(coords_df[:, 2:3]))
 
     for history_paths in choose_history_groups()
-        process_history(history_paths, coords, y, config)
+        process_history(history_paths, coords, y, gene_names, config)
     end
 end
 

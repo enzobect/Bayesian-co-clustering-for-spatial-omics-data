@@ -46,3 +46,19 @@ The whole configuration is done in the JSON file `config.json` structured in thi
   - `base_colors`: a list of colors used for clusters, automatically completed if there are more clusters than colors
   - `hex_scale`: by default at 1.0, <1 shrinks hexagons slightly to leave gaps
   - `flip_y`: boolean, if true, flips the $y$ axis from up to down
+
+### Run the Gibbs Sampler
+
+The file to run is in `Pott's Model simulation\Potts_MCMC_sampler.jl`. To run it with `N` threads:
+```
+...\Bayesian-co-clustering-for-spatial-omics-data\Pott's Model simulation> julia -- threads N .\simulation_gpu.jl
+```
+
+Advice: `N` should be at least the number of chains. It can be replaced by the keyword auto to let Julia choose automatically the number of threads [as detailed in the documentation](https://docs.julialang.org/en/v1/manual/command-line-interface/#command-line-interface).
+
+### Run the post-processing
+
+The file to run is in `post-processing\colormap.jl`. To run it:
+```
+...\Bayesian-co-clustering-for-spatial-omics-data\Pott's Model simulation> julia .\colormap.jl
+```
