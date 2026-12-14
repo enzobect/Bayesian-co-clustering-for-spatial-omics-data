@@ -19,11 +19,12 @@ function main()
 
     # arrange the plots
     fig = Figure()
-    ax1 = Axis(fig[1,1], title=L"\text{Caterpillar wide view}(\mu)")
-    ax2 = Axis(fig[1,2], title=L"\text{Caterpillar stretched view}(\mu)")
-    ax3 = Axis(fig[2,1], title=L"\text{Caterpillar wide view}(\sigma^2)")
-    ax4 = Axis(fig[2,2], title=L"\text{Caterpillar stretched view}(\sigma^2)")
-
+    ax1 = Axis(fig[1,1], title=L"\text{Trace plot wide view}(\mu)")
+    ax2 = Axis(fig[1,2], title=L"\text{Trace plot stretched view}(\mu)")
+    ax3 = Axis(fig[2,1], title=L"\text{Trace plot wide view}(\sigma^2)")
+    ax4 = Axis(fig[2,2], title=L"\text{Trace plot stretched view}(\sigma^2)")
+    z_plot = Axis(fig[3,1], title=L"\text{Trace plot} z")
+    w_plot = Axis(fig[3,2], title=L"\text{Trace plot} w")
     # choose the histories of interest
     file_paths = choose_history_files()
 
@@ -40,9 +41,15 @@ function main()
         # extract the traces
         μ_vals = zeros(length(history))
         σ_vals = zeros(length(history))
+
+        z_vals = zeros(length(history))
+        w_vals = zeros(legnth(history))
         for i in 1:length(history)
             μ_vals[i] = history[i].μ[spot_cluster_id,gene_cluster_id]
             σ_vals[i] = history[i].σ2[spot_cluster_id,gene_cluster_id]
+
+            z_vals[i] = history[i].z[gene_id]
+            w_vals[i] = history[i].w[spot_id]
         end
 
         wide_slice = range(wide_slice_bounds[1],wide_slice_bounds[2])
@@ -55,12 +62,14 @@ function main()
         # # σ
         lines!(ax3,wide_slice,σ_vals[wide_slice],alpha=opacity,color=color)
         lines!(ax4,zoomed_in_slice,σ_vals[zoomed_in_slice],alpha=opacity,color=color)
-
+        # # z and w
+        lines!(z_plot, z_vals,alpha=opacity,color=color)
+        lines!(w_plot, w_vals,alpha=opacity,color=color)
     end
 
     # legend on the RHS of the plots
     run_elements = [LineElement(color = c, linewidth = 2) for c in run_to_color]
-    Legend(fig[1:2,3], run_elements, [string(i) for i in 1:length(file_paths)], "Chain Index")
+    Legend(fig[1:3,3], run_elements, [string(i) for i in 1:length(file_paths)], "Chain Index")
 
     save(joinpath(FIGURES_DIR,figure_file_name), fig)
 end
