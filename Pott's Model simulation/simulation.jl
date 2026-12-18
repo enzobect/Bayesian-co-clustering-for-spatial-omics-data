@@ -12,7 +12,8 @@ using DataFrames
 using Term.Progress
 # %%
 # config paths ("../Data/...") are relative to this folder, so the config is one level up
-const CONFIG_FILE_PATH = "../config.json"
+# (or the file in the environment variable COCLUST_CONFIG, see run_experiments.ps1)
+const CONFIG_FILE_PATH = get(ENV, "COCLUST_CONFIG", "../config.json")
 const SEED = hash("MCMC sampler for the Pott's Model")
 # %%
 

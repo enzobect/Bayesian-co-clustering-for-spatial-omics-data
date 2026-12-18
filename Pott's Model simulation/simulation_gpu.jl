@@ -35,6 +35,8 @@
 # stores `history`, `beta`, `seed`, `replicate` and `preprocessing` (plus `tau2_trace`
 # and `local_variance_trace` with the horseshoe prior), and β is also in the file name.
 #
+# Start: "init" in "sampler", "random" (default) or "kmeans" = same k-means partition in
+# every chain (see initialization.jl).
 # Data: log1p + centring/scaling as set in "misc" (see data_setup.jl).
 # Shrinkage: hyper_parameters.shrinkage = "horseshoe" (see shrinkage.jl).
 
@@ -45,7 +47,9 @@ using CUDA
 using CSV, JSON, JLD2, Dates, DataFrames
 using Random, Distributions, LinearAlgebra
 
-const CONFIG_FILE_PATH = "../config.json"
+# Another config file can be given with the environment variable COCLUST_CONFIG
+# (used by run_experiments.ps1); relative paths inside it still start from this folder.
+const CONFIG_FILE_PATH = get(ENV, "COCLUST_CONFIG", "../config.json")
 const SEED = hash("MCMC sampler for the Pott's Model")
 
 
@@ -124,6 +128,8 @@ function gumbel_argmax(logp::AbstractMatrix)
     noisy = logp .- log.(.-log.(U))
     return Int32.(vec(map(I -> I[2], argmax(noisy, dims=2))))
 end
+
+include("initialization.jl")   # common k-means start (sampler.init = "kmeans")
 
 # Terms that appear in both z and w full conditionals:
 #   Σ (y-μ)²/σ² + n log σ²  =  Σy²·A - 2Σy·B + n·C
@@ -204,9 +210,11 @@ end
 # ---------------------------------------------------------------------------
 # Driver
 # ---------------------------------------------------------------------------
-function init_state(d::Device_Data, hp::Hyper_Parameters)
-    return Device_State(AT(Int32.(rand(1:hp.R, d.N))), AT(Int32.(rand(1:hp.K, d.G))),
-        AT(ones(FT, hp.R, hp.K)), AT(ones(FT, hp.R, hp.K)),
+# start: nothing -> random labels; (w, z) -> a copy of that common partition (initialization.jl)
+function init_state(d::Device_Data, hp::Hyper_Parameters, start=nothing)
+    w = start === nothing ? AT(Int32.(rand(1:hp.R, d.N))) : copy(start.w)
+    z = start === nothing ? AT(Int32.(rand(1:hp.K, d.G))) : copy(start.z)
+    return Device_State(w, z, AT(ones(FT, hp.R, hp.K)), AT(ones(FT, hp.R, hp.K)),
         make_shrinkage(hp))
 end
 
@@ -221,11 +229,11 @@ full_state(st::Device_State) =
     MCMC_State(UInt8.(Array(st.w)), UInt8.(Array(st.z)),
         Float64.(Array(st.μ)), Float64.(Array(st.σ2)), Auxiliary_Vars())
 
-function run_chain_gpu(config, d::Device_Data, hp::Hyper_Parameters, job::Chain_Job, n_iter::Int)
+function run_chain_gpu(config, d::Device_Data, hp::Hyper_Parameters, job::Chain_Job, n_iter::Int, start=nothing)
     Random.seed!(job.seed)
     USE_GPU && CUDA.seed!(job.seed)
 
-    st = init_state(d, hp)
+    st = init_state(d, hp, start)
     logπ = AT(FT.(log.(hp.π)))
     history = MCMC_State[]
 
@@ -271,6 +279,9 @@ function main()
     jobs = chain_jobs(config, SEED)
     print_jobs(jobs)
 
+    start = initial_partition(config, d, Int(config.hyper_parameters.R), Int(config.hyper_parameters.K))
+    start === nothing && println("Random start in every chain")
+
     n_workers = clamp(Int(get(config.sampler, "n_concurrent_chains", Threads.nthreads())), 1, length(jobs))
     println("Running $n_workers chains concurrently ($(Threads.nthreads()) Julia threads)")
     USE_GPU && CUDA.synchronize()   # device data ready before other tasks/streams read it
@@ -282,7 +293,7 @@ function main()
         Threads.@spawn for job in queue
             # each chain seeds its own task-local RNGs (CPU and GPU) inside run_chain_gpu
             hp = load_hyper_parameters(config, job.β)
-            run_chain_gpu(config, d, hp, job, n_iter)
+            run_chain_gpu(config, d, hp, job, n_iter, start)
         end
     end
 end

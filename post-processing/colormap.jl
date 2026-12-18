@@ -1,5 +1,5 @@
 # Main post-processing script. Run from this folder:
-#     julia -t 4 colormap.jl
+#     julia -t 4 colormap.jl [chains | merged | <file number>]   (no argument: menu)
 # For every chain (or every group of chains with the same β, merged) it produces
 #   * SALSO point estimates of the spot and gene partitions (label-invariant, no relabelling),
 #   * the relabelling partition (label_switching.jl), an alternative point estimate to SALSO,

@@ -5,7 +5,9 @@ using Printf
 include("../Pott's Model simulation/Potts_MCMC_sampler.jl")   # MCMC_State, so JLD2 can load the history
 include("../Pott's Model simulation/data_setup.jl")           # load_expression, load_adjacency (same preprocessing as the sampler)
 
-const CONFIG_FILE_PATH = "../config.json"
+# Another config file can be given with the environment variable COCLUST_CONFIG
+# (used by run_experiments.ps1); relative paths inside it still start from this folder.
+const CONFIG_FILE_PATH = get(ENV, "COCLUST_CONFIG", "../config.json")
 
 const config = JSON.parsefile(CONFIG_FILE_PATH)
 
@@ -52,22 +54,32 @@ function choose_history_files()
     throw(ArgumentError("Please enter a number between 0 and $(length(files))."))
 end
 
-# Menu for colormap.jl. Returns groups of files; each group is processed together
-# (one SALSO run on the pooled draws).
+# Menu for colormap.jl and caterpillar.jl. Returns groups of files; each group is processed
+# together (one SALSO run on the pooled draws).
 #   0     -> every file on its own
 #   1..N  -> that file on its own
 #   N+1   -> all files, chains with the same β pooled
-function choose_history_groups()
+# The choice can also be given on the command line, to run without the menu:
+#   julia colormap.jl chains    (= 0, every chain separately)
+#   julia colormap.jl merged    (= N+1, chains with the same β merged)
+#   julia colormap.jl 3         (= that file only)
+function choose_history_groups(args=ARGS)
     files = history_files()
     N = length(files)
-    println("Which history file should be processed?")
-    println("0. All files, each chain separately")
-    for (index, path) in enumerate(files)
-        println("$index. $(basename(path))")
+    answer = if isempty(args)
+        println("Which history file should be processed?")
+        println("0. All files, each chain separately")
+        for (index, path) in enumerate(files)
+            println("$index. $(basename(path))")
+        end
+        println("$(N + 1). All files, chains with the same β merged")
+        strip(readline())
+    else
+        a = lowercase(strip(args[1]))
+        a == "chains" ? "0" : a == "merged" ? string(N + 1) : a
     end
-    println("$(N + 1). All files, chains with the same β merged")
 
-    choice = tryparse(Int, strip(readline()))
+    choice = tryparse(Int, answer)
     if choice == 0
         return [[f] for f in files]
     elseif choice isa Int && 1 <= choice <= N
@@ -75,7 +87,7 @@ function choose_history_groups()
     elseif choice == N + 1
         return group_by_beta(files)
     end
-    throw(ArgumentError("Please enter a number between 0 and $(N + 1)."))
+    throw(ArgumentError("Please enter a number between 0 and $(N + 1) (or \"chains\" / \"merged\"), got \"$answer\"."))
 end
 
 function load_history(path::AbstractString)

@@ -33,6 +33,10 @@ function main()
     path = joinpath(DIAGNOSTICS_DIR, "beta_summary.csv")
     isfile(path) || error("$(abspath(path)) not found: run colormap.jl on the runs of the β sweep first")
     df = CSV.read(path, DataFrame)
+    # points = single chains: drop the rows of merged runs (colormap.jl merged), unless
+    # only merged rows are available
+    single = filter(row -> !endswith(string(row.file), "_merged"), df)
+    nrow(single) > 0 && (df = single)
     R = Int(config.hyper_parameters.R)
     β_c = potts_critical_beta(R)
     println("Prior-only critical β of the $R-state Potts model on the triangular lattice: $(round(β_c, digits=3))")

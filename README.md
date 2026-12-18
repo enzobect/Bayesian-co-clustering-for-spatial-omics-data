@@ -27,7 +27,7 @@ The whole configuration is done in the JSON file `config.json` structured in thi
   - `pi`: prior distribution of gene clusters, if `null` then gives the uniform distribution
   - `shrinkage`: `"none"` (fixed `lambda`) or `"horseshoe"` (shrinkage prior on the block means, see below)
   - `tau2`: horseshoe global variance $\tau^2$; `null` learns it with $\tau \sim \mathcal{C}^+(0,1)$
-- `paths`: paths to data sources and target directories for outputs
+- `paths`: paths to data sources and target directories for outputs (relative paths start from the script's folder; absolute paths such as `D:/...` also work, with forward slashes)
   - `path_to_values`: path to the file containing the data matrix
   - `path_to_adjecency`: path to the file containing the adjacency lists
   - `path_to_history_files`: path to the directory for the chains iterations
@@ -39,6 +39,7 @@ The whole configuration is done in the JSON file `config.json` structured in thi
   - `n_iter`: total number of iterations done by each Gibbs sampler chain
   - `save_mu_sigma2`: boolean, if true, saves values of block means and variances for each iteration (needed for the relabelled posterior summaries, the trace plots and Moran's I of the residuals over the draws)
   - `use_gpu`: boolean, if true, uses CUDA cores to run the iterations of the Gibbs sampler if available
+  - `init` (optional, `simulation_gpu.jl` only): `"random"` (default, own random labels in every chain) or `"kmeans"` (every chain starts from the same k-means partition of spots and genes; `init_seed` optional). With a common start, chains that still separate point to a multimodal posterior
 - `postprocessing`: post-processing configuration
   - `burn_in_frac`: fraction (between 0 and 1) of first Gibbs sampler iterations to discard
   - `thin`: keeping every `thin`-th iterations
@@ -56,17 +57,40 @@ The whole configuration is done in the JSON file `config.json` structured in thi
 
 ### Pipeline
 
-Run the sampler from `Pott's Model simulation/`, then the post-processing from `post-processing/` (`-t` = number of Julia threads):
+The whole pipeline (sampler on every β and chain of `config.json`, then all the post-processing) runs with one command from the repository root; it stops at the first failing step and writes the output to `logs/final_<timestamp>.log`:
 
 ```
-julia -t 4 simulation_gpu.jl     # or simulation.jl (CPU reference version)
-julia -t 4 gene_moran.jl         # optional: Moran's I of every gene on the normalised data
-julia -t 4 colormap.jl           # partitions, relabelling, posterior summaries, diagnostics
-julia -t 4 caterpillar.jl        # relabelled trace plots (needs save_mu_sigma2 = true)
-julia beta_sweep.jl              # after colormap.jl on the runs of a β sweep
+powershell -ExecutionPolicy Bypass -File .\run_final.ps1                # -Threads 8 for more Julia threads
+powershell -ExecutionPolicy Bypass -File .\run_final.ps1 -SkipSampler   # post-processing only, on the existing chains
+powershell -ExecutionPolicy Bypass -File .\run_final.ps1 -Config configs\exp1_spot.json   # another config file instead of config.json
 ```
 
-`colormap.jl` and `caterpillar.jl` ask which history file(s) to process; the last option merges the chains with the same β. For every run, `colormap.jl` writes in `path_to_final_figures` (`<run>_*.svg/png`) and `path_to_diagnostics` (`<run>_*.csv/txt`):
+Several experiments in a row: `run_experiments.ps1` runs `run_final.ps1` on every `configs/exp*.json` (in name order; if one fails the next one still runs). Each config has its own output folders, so the results do not mix; relative paths inside them start from the script's folder, as in `config.json`. The file is passed to Julia through the environment variable `COCLUST_CONFIG`.
+
+```
+powershell -ExecutionPolicy Bypass -File .\run_experiments.ps1
+powershell -ExecutionPolicy Bypass -File .\run_experiments.ps1 -Configs configs\exp2_spot_kmeans.json   # only some of them
+```
+
+| Config | Change from the final run (`config.json`) | Question |
+|---|---|---|
+| `exp1_spot.json` | `centering = "spot"`, β = 2, 5, 10, 20, 33 | do clusters that follow sequencing depth disappear? |
+| `exp2_spot_kmeans.json` | + `init = "kmeans"`, β = 2, 10, 33 | do chains from the same start stay together (start-dependence) or separate (multimodality)? |
+| `exp3_spot_R30.json` | + R = 30, β = 2, 10, 33 | is the number of spot clusters still at the cap? |
+
+The single steps, in the same order. Every command starts from the repository root, moves into the script's folder (the scripts read `../config.json`), runs it and comes back (`-t` = number of Julia threads). They work as they are in PowerShell and bash:
+
+```
+cd "Pott's Model simulation"; julia -t 4 simulation_gpu.jl; cd ..   # or simulation.jl (CPU reference version)
+cd post-processing; julia -t 4 gene_moran.jl; cd ..                # optional: Moran's I of every gene on the normalised data
+cd post-processing; julia -t 4 colormap.jl chains; cd ..           # partitions, relabelling, posterior summaries, diagnostics, every chain
+cd post-processing; julia -t 4 colormap.jl merged; cd ..           # the same, chains with the same β merged
+cd post-processing; julia -t 4 caterpillar.jl merged; cd ..        # relabelled trace plots (needs save_mu_sigma2 = true)
+cd post-processing; julia beta_sweep.jl; cd ..                     # after colormap.jl chains on the runs of a β sweep
+cd post-processing; julia -t 4 convergence.jl; cd ..               # agreement between chains (ARI) and R-hat of μ, σ² for every β
+```
+
+Without an argument, `colormap.jl` and `caterpillar.jl` ask which history file(s) to process; the last option merges the chains with the same β. The argument skips the menu: `chains` (every chain separately), `merged` (chains with the same β merged) or the number of one file in the menu. `beta_sweep.jl` uses the single-chain rows of `beta_summary.csv`. For every run, `colormap.jl` writes in `path_to_final_figures` (`<run>_*.svg/png`) and `path_to_diagnostics` (`<run>_*.csv/txt`):
 
 | Output | Content |
 |---|---|
@@ -77,6 +101,8 @@ julia beta_sweep.jl              # after colormap.jl on the runs of a β sweep
 | `residual_moran_by_cluster.csv/png` | Moran's I of the residuals of every gene inside every spot cluster of the final partition |
 | `residual_moran_draws.csv/png` | Moran's I of the residuals over posterior draws vs Moran's I of the data |
 | `posterior_loss.txt`, `beta_summary.csv` | report of the run, one summary row per run (to compare β) |
+
+`caterpillar.jl` also plots the number of spots and of genes of every block: steps of $\mu$, $\sigma^2$ at the same iterations are reallocations, not label switching. `convergence.jl` (needs at least 2 chains per β) writes `convergence_summary.csv`, `convergence_blocks_beta<β>.csv` and `convergence_vs_beta.png`: pairwise ARI between the relabelling partitions of the chains and split $\hat R$ of the relabelled block parameters. Chains stuck at different levels after relabelling give $\hat R \gg 1.1$: a mixing problem (local modes of the partition), not label switching.
 
 ### Methods notes
 

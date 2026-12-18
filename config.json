@@ -6,29 +6,29 @@
     "lambda": 1,
     "alpha_0": 1,
     "beta_0": 1,
-    "beta": 33,
+    "beta": [2, 5, 10, 20, 33],
     "pi": null,
-    "shrinkage": "none",
+    "shrinkage": "horseshoe",
     "tau2": null
   },
   "paths": {
     "path_to_values": "../Data/Visium_HD_human_tissue_100/human_top500_124504bins_vals.csv",
     "path_to_adjecency": "../Data/Visium_HD_human_tissue_100/adjecency.csv",
-    "path_to_history_files": "../../potts_history_visium_100",
-    "path_to_final_figures": "../../figures_visium_100",
-    "path_to_diagnostics": "../../posterior_loss_visium_100",
+    "path_to_history_files": "D:/Personal/Titti/potts_history_final",
+    "path_to_final_figures": "../../figures_final",
+    "path_to_diagnostics": "../../posterior_loss_final",
     "path_to_bin_centers": "../Data/Visium_HD_human_tissue_100/hex_coords.csv"
   },
   "sampler": {
     "n_chains_per_beta": 4,
-    "n_iter": 1e4,
+    "n_iter": 3000,
     "save_mu_sigma2": true,
     "use_gpu": true
   },
   "postprocessing": {
     "burn_in_frac": 0.5,
     "thin": 10,
-    "final_partition": "salso",
+    "final_partition": "relabel",
     "moran_draws": 50,
     "n_qq_blocks": 6
   },
