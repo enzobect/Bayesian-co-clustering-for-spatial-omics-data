@@ -58,14 +58,15 @@ $sim = "Pott's Model simulation"
 $post = "post-processing"
 
 if (-not $SkipSampler) {
-    Invoke-Step $sim  ($t + "simulation_gpu.jl")              "1/7 sampler (every beta, every chain)"
+    Invoke-Step $sim  ($t + "simulation_gpu.jl")              "1/8 sampler (every beta, every chain)"
 }
-Invoke-Step $post ($t + "gene_moran.jl")                      "2/7 Moran's I of the genes"
-Invoke-Step $post ($t + @("colormap.jl", "chains"))           "3/7 colormap, every chain separately"
-Invoke-Step $post ($t + @("colormap.jl", "merged"))           "4/7 colormap, chains merged per beta"
-Invoke-Step $post ($t + @("caterpillar.jl", "merged"))        "5/7 trace plots per beta"
-Invoke-Step $post @("beta_sweep.jl")                          "6/7 comparison across beta"
-Invoke-Step $post ($t + "convergence.jl")                     "7/7 convergence between chains"
+Invoke-Step $post ($t + "gene_moran.jl")                      "2/8 Moran's I of the genes"
+Invoke-Step $post ($t + @("colormap.jl", "chains"))           "3/8 colormap, every chain separately"
+Invoke-Step $post ($t + @("colormap.jl", "merged"))           "4/8 colormap, chains merged per beta"
+Invoke-Step $post ($t + @("caterpillar.jl", "merged"))        "5/8 trace plots per beta"
+Invoke-Step $post @("beta_sweep.jl")                          "6/8 comparison across beta"
+Invoke-Step $post ($t + "convergence.jl")                     "7/8 convergence between chains"
+Invoke-Step $post ($t + "log_posterior.jl")                   "8/8 log-posterior of every chain (compare the modes)"
 
 Write-Log ""
 Write-Log "Final run completed. Log: $log" "Green"

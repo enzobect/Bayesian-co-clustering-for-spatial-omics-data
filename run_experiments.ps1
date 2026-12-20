@@ -3,21 +3,35 @@
 #     powershell -ExecutionPolicy Bypass -File .\run_experiments.ps1
 #     powershell -ExecutionPolicy Bypass -File .\run_experiments.ps1 -Threads 8
 #     powershell -ExecutionPolicy Bypass -File .\run_experiments.ps1 -Configs configs\exp2_spot_kmeans.json
-# Default: every configs\exp*.json, in name order. If one experiment fails, the next one
-# still runs. Every experiment has its own log (logs\final_<config name>_<timestamp>.log);
+#     powershell -ExecutionPolicy Bypass -File .\run_experiments.ps1 -Configs "configs\exp4_spot_kmeans_b5_20.json,configs\exp5_spot_R30_kmeans.json"
+#     powershell -ExecutionPolicy Bypass -File .\run_experiments.ps1 -SkipDone
+# Default: every configs\exp*.json, in name order. -SkipDone: leave out the experiments whose
+# history folder already has .jld2 files (runs only the new ones). If one experiment fails,
+# the next one still runs. Every experiment has its own log (logs\final_<config name>_<timestamp>.log);
 # the start, end and result of each are also written to logs\experiments_<timestamp>.log.
 param(
     [int]$Threads = 4,
-    [string[]]$Configs = @()
+    [string[]]$Configs = @(),
+    [switch]$SkipDone
 )
 
 $root = $PSScriptRoot
+# with -File a list arrives as one string "a,b": split it
+$Configs = @($Configs | ForEach-Object { $_ -split "," } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 if ($Configs.Count -eq 0) {
-    $Configs = Get-ChildItem (Join-Path $root "configs") -Filter "exp*.json" | Sort-Object Name | ForEach-Object { $_.FullName }
+    $Configs = @(Get-ChildItem (Join-Path $root "configs") -Filter "exp*.json" | Sort-Object Name | ForEach-Object { $_.FullName })
 } else {
-    $Configs = $Configs | ForEach-Object { (Resolve-Path $_ -ErrorAction Stop).Path }
+    $Configs = @($Configs | ForEach-Object { (Resolve-Path $_ -ErrorAction Stop).Path })
 }
-if ($Configs.Count -eq 0) { Write-Host "No config files found." -ForegroundColor Red; exit 1 }
+if ($SkipDone) {
+    $Configs = @($Configs | Where-Object {
+        $h = (Get-Content $_ -Raw -Encoding UTF8 | ConvertFrom-Json).paths.path_to_history_files
+        $done = (Test-Path $h) -and @(Get-ChildItem $h -Filter "*.jld2" -ErrorAction SilentlyContinue).Count -gt 0
+        if ($done) { Write-Host "Already run, skipped: $_ (histories in $h)" }
+        -not $done
+    })
+}
+if ($Configs.Count -eq 0) { Write-Host "No config files to run." -ForegroundColor Red; exit 1 }
 
 $logDir = Join-Path $root "logs"
 New-Item -ItemType Directory -Force $logDir | Out-Null

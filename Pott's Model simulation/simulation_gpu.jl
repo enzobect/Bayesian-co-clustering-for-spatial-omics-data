@@ -121,12 +121,30 @@ end
 # one-hot matrix: labels (length n) -> n×L, label 0 gives an all-zero row
 onehot(labels::AbstractVector{Int32}, L::Int) = FT.(labels .== AT(Int32.(1:L))')
 
+# Memory: every iteration creates large temporary GPU arrays (N×R, N×K, ...). Left to
+# Julia's garbage collector, with several chains on one GPU the memory pool fills up and
+# allocations start waiting for collections, which slows the chains down over a long run.
+# release! gives a temporary back to the pool as soon as it is no longer needed (only
+# for arrays used by this task; no-op on CPU arrays).
+release!(xs...) = (USE_GPU && foreach(x -> x isa CuArray && CUDA.unsafe_free!(x), xs); nothing)
+
+# GPU memory in use on the whole device (all chains), and live Julia heap, for the log
+function memory_info()
+    ram = round(Base.gc_live_bytes() / 2^30, digits=2)
+    USE_GPU || return "RAM $ram GB"
+    gpu = round((CUDA.total_memory() - CUDA.free_memory()) / 2^30, digits=2)
+    return "GPU $gpu GB, RAM $ram GB"
+end
+
 # Sample one category per row of a matrix of (unnormalised) log-probabilities
 function gumbel_argmax(logp::AbstractMatrix)
     U = rand!(similar(logp))
     U .= clamp.(U, floatmin(FT), prevfloat(one(FT)))
     noisy = logp .- log.(.-log.(U))
-    return Int32.(vec(map(I -> I[2], argmax(noisy, dims=2))))
+    best = argmax(noisy, dims=2)
+    labels = Int32.(vec(map(I -> I[2], best)))
+    release!(U, noisy, best)
+    return labels
 end
 
 include("initialization.jl")   # common k-means start (sampler.init = "kmeans")
@@ -145,8 +163,10 @@ end
 # ---------------------------------------------------------------------------
 function update_μ_and_σ2_gpu!(st::Device_State, hp::Hyper_Parameters, d::Device_Data, W, Z)
     # block sufficient statistics (R×K), computed on the GPU, moved to CPU in Float64
-    S1 = Float64.(Array(W' * (d.Y * Z)))
-    S2 = Float64.(Array(W' * (d.Y2 * Z)))
+    YZ, Y2Z = d.Y * Z, d.Y2 * Z      # N×K
+    S1 = Float64.(Array(W' * YZ))
+    S2 = Float64.(Array(W' * Y2Z))
+    release!(YZ, Y2Z)
     nr = Float64.(Array(vec(sum(W, dims=1))))
     nk = Float64.(Array(vec(sum(Z, dims=1))))
     m = nr * nk'
@@ -197,13 +217,19 @@ function update_w_gpu!(st::Device_State, hp::Hyper_Parameters, d::Device_Data, Z
     for c in shuffle(1:length(d.colors))
         idx = d.colors[c]
         adj = d.colors_adj[c]
-        Wpad = onehot(vcat(st.w, pad), hp.R)   # (N+1)×R, last row = 0 (padding)
+        wpad = vcat(st.w, pad)
+        Wpad = onehot(wpad, hp.R)              # (N+1)×R, last row = 0 (padding)
         counts = Wpad[adj[:, 1], :]
         for j in 2:size(adj, 2)
-            counts = counts .+ Wpad[adj[:, j], :]
+            nb = Wpad[adj[:, j], :]
+            counts .+= nb
+            release!(nb)
         end
-        st.w[idx] = gumbel_argmax(D[idx, :] .+ β .* counts)
+        logp = D[idx, :] .+ β .* counts
+        st.w[idx] = gumbel_argmax(logp)
+        release!(wpad, Wpad, counts, logp)
     end
+    release!(D, S1, S2)
     return nothing
 end
 
@@ -248,15 +274,19 @@ function run_chain_gpu(config, d::Device_Data, hp::Hyper_Parameters, job::Chain_
         Z = onehot(st.z, hp.K)
         update_μ_and_σ2_gpu!(st, hp, d, W, Z)
         update_z_gpu!(st, d, W, logπ)
-        update_w_gpu!(st, hp, d, onehot(st.z, hp.K))
+        release!(W, Z)
+        Z = onehot(st.z, hp.K)             # with the new z
+        update_w_gpu!(st, hp, d, Z)
+        release!(Z)
 
         # Store a separate snapshot of this iteration.
         push!(history, snapshot(st))
         trace === nothing || record!(trace, st.shrink, save_parameters)
         if i % 100 == 0 || i == n_iter
+            GC.gc(false)                   # quick collection of what release! does not cover
             el = time() - t0
             println("chain $(job.id) (β = $(hp.β), rep $(job.replicate)): iter $i/$n_iter  ($(round(el / i * 1000, digits=1)) ms/iter, ",
-                "ETA $(round((n_iter - i) * el / i / 60, digits=1)) min)")
+                "ETA $(round((n_iter - i) * el / i / 60, digits=1)) min; $(memory_info()))")
         end
     end
 
@@ -294,6 +324,10 @@ function main()
             # each chain seeds its own task-local RNGs (CPU and GPU) inside run_chain_gpu
             hp = load_hyper_parameters(config, job.β)
             run_chain_gpu(config, d, hp, job, n_iter, start)
+            # the chain's history (~0.4 GB of RAM) is saved and no longer referenced:
+            # free it and give the unused GPU pool memory back before the next chain
+            GC.gc(true)
+            USE_GPU && CUDA.reclaim()
         end
     end
 end

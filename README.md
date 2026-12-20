@@ -69,7 +69,8 @@ Several experiments in a row: `run_experiments.ps1` runs `run_final.ps1` on ever
 
 ```
 powershell -ExecutionPolicy Bypass -File .\run_experiments.ps1
-powershell -ExecutionPolicy Bypass -File .\run_experiments.ps1 -Configs configs\exp2_spot_kmeans.json   # only some of them
+powershell -ExecutionPolicy Bypass -File .\run_experiments.ps1 -Configs "configs\exp2_spot_kmeans.json,configs\exp3_spot_R30.json"   # only some of them
+powershell -ExecutionPolicy Bypass -File .\run_experiments.ps1 -SkipDone   # only those whose history folder has no .jld2 files yet
 ```
 
 | Config | Change from the final run (`config.json`) | Question |
@@ -77,6 +78,8 @@ powershell -ExecutionPolicy Bypass -File .\run_experiments.ps1 -Configs configs\
 | `exp1_spot.json` | `centering = "spot"`, β = 2, 5, 10, 20, 33 | do clusters that follow sequencing depth disappear? |
 | `exp2_spot_kmeans.json` | + `init = "kmeans"`, β = 2, 10, 33 | do chains from the same start stay together (start-dependence) or separate (multimodality)? |
 | `exp3_spot_R30.json` | + R = 30, β = 2, 10, 33 | is the number of spot clusters still at the cap? |
+| `exp4_spot_kmeans_b5_20.json` | as exp2, β = 5, 20 | completes the β series from the k-means start |
+| `exp5_spot_R30_kmeans.json` | as exp3 with `init = "kmeans"` | R = 30 from the k-means start: still every cluster used, better mode than exp3? |
 
 The single steps, in the same order. Every command starts from the repository root, moves into the script's folder (the scripts read `../config.json`), runs it and comes back (`-t` = number of Julia threads). They work as they are in PowerShell and bash:
 
@@ -88,6 +91,7 @@ cd post-processing; julia -t 4 colormap.jl merged; cd ..           # the same, c
 cd post-processing; julia -t 4 caterpillar.jl merged; cd ..        # relabelled trace plots (needs save_mu_sigma2 = true)
 cd post-processing; julia beta_sweep.jl; cd ..                     # after colormap.jl chains on the runs of a β sweep
 cd post-processing; julia -t 4 convergence.jl; cd ..               # agreement between chains (ARI) and R-hat of μ, σ² for every β
+cd post-processing; julia -t 4 log_posterior.jl; cd ..             # log-posterior of every chain: which mode is better
 ```
 
 Without an argument, `colormap.jl` and `caterpillar.jl` ask which history file(s) to process; the last option merges the chains with the same β. The argument skips the menu: `chains` (every chain separately), `merged` (chains with the same β merged) or the number of one file in the menu. `beta_sweep.jl` uses the single-chain rows of `beta_summary.csv`. For every run, `colormap.jl` writes in `path_to_final_figures` (`<run>_*.svg/png`) and `path_to_diagnostics` (`<run>_*.csv/txt`):
@@ -103,6 +107,20 @@ Without an argument, `colormap.jl` and `caterpillar.jl` ask which history file(s
 | `posterior_loss.txt`, `beta_summary.csv` | report of the run, one summary row per run (to compare β) |
 
 `caterpillar.jl` also plots the number of spots and of genes of every block: steps of $\mu$, $\sigma^2$ at the same iterations are reallocations, not label switching. `convergence.jl` (needs at least 2 chains per β) writes `convergence_summary.csv`, `convergence_blocks_beta<β>.csv` and `convergence_vs_beta.png`: pairwise ARI between the relabelling partitions of the chains and split $\hat R$ of the relabelled block parameters. Chains stuck at different levels after relabelling give $\hat R \gg 1.1$: a mixing problem (local modes of the partition), not label switching.
+
+`log_posterior.jl` tells which of those modes is better. Every `thin` iterations of every chain it computes $\log p(w, z \mid y, \beta)$ up to a constant: the marginal likelihood with $\mu$, $\sigma^2$ integrated out under the NIG prior (closed form from the block sums), plus $\beta \times$ (neighbouring pairs with the same label) and $\sum_j \log \pi_{z_j}$. The Potts normalising constant depends on $\beta$ and $R$, so values are comparable only between chains with the same $\beta$, $R$ and preprocessing. It writes `log_posterior.csv` (every evaluated iteration), `log_posterior_summary.csv` (one row per chain, with the gap to the best chain of the same $\beta$) and `log_posterior_traces.png`. With folders as arguments it compares the chains of several experiments (outputs `log_posterior_compare*`), using the config of one of them:
+
+```
+$env:COCLUST_CONFIG = (Resolve-Path configs\exp1_spot.json).Path
+cd post-processing; julia -t 4 log_posterior.jl D:/Personal/Titti/potts_history_exp1_spot D:/Personal/Titti/potts_history_exp2_spot_kmeans; cd ..
+Remove-Item Env:COCLUST_CONFIG
+```
+
+`run_log_posterior.ps1` does all of this for the runs already done, without the sampler: random vs k-means start compared (R = 20: exp1 vs exp2 + exp4; R = 30: exp3 vs exp5), then exp1 to exp5 and the final run (`config.json`) one by one. A run whose history folder is missing is skipped, and a failure does not stop the next job. Log in `logs\log_posterior_<timestamp>.log`, with the list of output files at the end:
+
+```
+powershell -ExecutionPolicy Bypass -File .\run_log_posterior.ps1
+```
 
 ### Methods notes
 
