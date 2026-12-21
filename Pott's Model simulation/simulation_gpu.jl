@@ -35,8 +35,9 @@
 # stores `history`, `beta`, `seed`, `replicate` and `preprocessing` (plus `tau2_trace`
 # and `local_variance_trace` with the horseshoe prior), and β is also in the file name.
 #
-# Start: "init" in "sampler", "random" (default) or "kmeans" = same k-means partition in
-# every chain (see initialization.jl).
+# Start: "init" in "sampler", "random" (default), "kmeans" = same k-means partition in
+# every chain, "kmeans_per_chain" = a different k-means partition per chain, or
+# "kmeans_seeds" = the k-means seeds listed in "init_seeds" (see initialization.jl).
 # Data: log1p + centring/scaling as set in "misc" (see data_setup.jl).
 # Shrinkage: hyper_parameters.shrinkage = "horseshoe" (see shrinkage.jl).
 
@@ -147,7 +148,7 @@ function gumbel_argmax(logp::AbstractMatrix)
     return labels
 end
 
-include("initialization.jl")   # common k-means start (sampler.init = "kmeans")
+include("initialization.jl")   # k-means starts (sampler.init = "kmeans", "kmeans_per_chain", "kmeans_seeds")
 
 # Terms that appear in both z and w full conditionals:
 #   Σ (y-μ)²/σ² + n log σ²  =  Σy²·A - 2Σy·B + n·C
@@ -291,6 +292,7 @@ function run_chain_gpu(config, d::Device_Data, hp::Hyper_Parameters, job::Chain_
     end
 
     extras = Dict{String,Any}("preprocessing" => PREPROCESSING_TAG)
+    start === nothing || (extras["init_seed"] = start.seed)    # k-means seed of the start
     trace === nothing || merge!(extras, shrinkage_extras(trace))
     save_history(config, history, job, extras)
 end
@@ -309,8 +311,8 @@ function main()
     jobs = chain_jobs(config, SEED)
     print_jobs(jobs)
 
-    start = initial_partition(config, d, Int(config.hyper_parameters.R), Int(config.hyper_parameters.K))
-    start === nothing && println("Random start in every chain")
+    starts = initial_partition(config, d, Int(config.hyper_parameters.R), Int(config.hyper_parameters.K))
+    starts === nothing && println("Random start in every chain")
 
     n_workers = clamp(Int(get(config.sampler, "n_concurrent_chains", Threads.nthreads())), 1, length(jobs))
     println("Running $n_workers chains concurrently ($(Threads.nthreads()) Julia threads)")
@@ -323,7 +325,7 @@ function main()
         Threads.@spawn for job in queue
             # each chain seeds its own task-local RNGs (CPU and GPU) inside run_chain_gpu
             hp = load_hyper_parameters(config, job.β)
-            run_chain_gpu(config, d, hp, job, n_iter, start)
+            run_chain_gpu(config, d, hp, job, n_iter, starts === nothing ? nothing : starts[(job.β, job.replicate)])
             # the chain's history (~0.4 GB of RAM) is saved and no longer referenced:
             # free it and give the unused GPU pool memory back before the next chain
             GC.gc(true)

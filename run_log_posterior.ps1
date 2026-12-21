@@ -2,12 +2,16 @@
 # histories). Run from the repository root:
 #     powershell -ExecutionPolicy Bypass -File .\run_log_posterior.ps1
 #     powershell -ExecutionPolicy Bypass -File .\run_log_posterior.ps1 -Threads 8
+#     powershell -ExecutionPolicy Bypass -File .\run_log_posterior.ps1 -Only "R = 20,exp6,exp7"
+# -Only: only the jobs whose label contains one of these (comma-separated) texts.
 # Jobs, in this order:
 #   1. random vs k-means start, with the same preprocessing and R (config of the random run):
-#      R = 20: exp1_spot vs exp2_spot_kmeans + exp4_spot_kmeans_b5_20 (k-means at beta 5, 20)
+#      R = 20: exp1_spot + exp7_spot_random_long (random, 3000 / 10000 iterations) vs
+#              exp2_spot_kmeans + exp4_spot_kmeans_b5_20 (common k-means start) and
+#              exp6_spot_kmeans_per_chain (a different k-means start per chain)
 #      R = 30: exp3_spot_R30 vs exp5_spot_R30_kmeans
 #      are the modes reached from the k-means start better than those from random starts?
-#   2. every experiment alone (exp1 ... exp5) and the final run (config.json):
+#   2. every experiment alone (exp1 ... exp7) and the final run (config.json):
 #      which chains of the same run end up in the best mode?
 # A history folder that does not exist (run not done yet) is left out, and a job with nothing
 # left is skipped; if a job fails the next one still runs.
@@ -15,8 +19,11 @@
 # Outputs: log_posterior[_compare].csv and log_posterior[_compare]_summary.csv in the
 # path_to_diagnostics of the config, log_posterior[_compare]_traces.png in path_to_final_figures.
 param(
-    [int]$Threads = 4
+    [int]$Threads = 4,
+    [string[]]$Only = @()
 )
+# with -File a list arrives as one string "a,b": split it
+$Only = @($Only | ForEach-Object { $_ -split "," } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8   # Julia prints UTF-8 (Greek letters)
 $root = $PSScriptRoot
@@ -40,17 +47,22 @@ function New-Job([string]$label, [string]$config, [string[]]$historyConfigs) {
 }
 
 $jobs = @(
-    (New-Job "R = 20: exp1 vs exp2 + exp4 (random vs k-means start)" "configs\exp1_spot.json" @("configs\exp1_spot.json", "configs\exp2_spot_kmeans.json", "configs\exp4_spot_kmeans_b5_20.json")),
+    (New-Job "R = 20: exp1 + exp7 (random) vs exp2 + exp4 + exp6 (k-means)" "configs\exp1_spot.json" @("configs\exp1_spot.json", "configs\exp2_spot_kmeans.json", "configs\exp4_spot_kmeans_b5_20.json", "configs\exp6_spot_kmeans_per_chain.json", "configs\exp7_spot_random_long.json")),
     (New-Job "R = 30: exp3 vs exp5 (random vs k-means start)" "configs\exp3_spot_R30.json" @("configs\exp3_spot_R30.json", "configs\exp5_spot_R30_kmeans.json")),
-    (New-Job "exp1_spot"               "configs\exp1_spot.json"               @()),
-    (New-Job "exp2_spot_kmeans"        "configs\exp2_spot_kmeans.json"        @()),
-    (New-Job "exp3_spot_R30"           "configs\exp3_spot_R30.json"           @()),
-    (New-Job "exp4_spot_kmeans_b5_20"  "configs\exp4_spot_kmeans_b5_20.json"  @()),
-    (New-Job "exp5_spot_R30_kmeans"    "configs\exp5_spot_R30_kmeans.json"    @()),
-    (New-Job "final run"               "config.json"                          @())
+    (New-Job "exp1_spot"                   "configs\exp1_spot.json"                   @()),
+    (New-Job "exp2_spot_kmeans"            "configs\exp2_spot_kmeans.json"            @()),
+    (New-Job "exp3_spot_R30"               "configs\exp3_spot_R30.json"               @()),
+    (New-Job "exp4_spot_kmeans_b5_20"      "configs\exp4_spot_kmeans_b5_20.json"      @()),
+    (New-Job "exp5_spot_R30_kmeans"        "configs\exp5_spot_R30_kmeans.json"        @()),
+    (New-Job "exp6_spot_kmeans_per_chain"  "configs\exp6_spot_kmeans_per_chain.json"  @()),
+    (New-Job "exp7_spot_random_long"       "configs\exp7_spot_random_long.json"       @()),
+    (New-Job "final run"                   "config.json"                              @())
 )
+if ($Only.Count -gt 0) {
+    $jobs = @($jobs | Where-Object { $label = $_.Label; @($Only | Where-Object { $label -like "*$_*" }).Count -gt 0 })
+}
 
-Write-Log "Log-posterior of every run, $Threads Julia threads. Log: $log"
+Write-Log "Log-posterior: $($jobs.Count) jobs, $Threads Julia threads. Log: $log"
 $results = @()
 $t00 = Get-Date
 foreach ($job in $jobs) {

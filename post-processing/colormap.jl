@@ -94,15 +94,18 @@ function write_honeycomb_svg(path, coords, labels, colors; title = "")
     k = length(colors)
     sizes = [count(==(c), labels) for c in 1:k]
     io = IOBuffer()
-    println(io, """<svg xmlns="http://www.w3.org/2000/svg" width="$(round(Int, W))" height="$(round(Int, H))" viewBox="0 0 $(round(Int, W)) $(round(Int, H))" font-family="sans-serif">""")
+    println(io, """<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="$(round(Int, W))" height="$(round(Int, H))" viewBox="0 0 $(round(Int, W)) $(round(Int, H))" font-family="sans-serif">""")
     println(io, """<rect width="100%" height="100%" fill="white"/>""")
     println(io, """<text x="10" y="26" font-size="18" font-weight="bold">$(title)</text>""")
+    # one hexagon shape, centred at 0, reused for every spot with <use> (fill and stroke come
+    # from the cluster's <g>): files are less than half the size of one <polygon> per spot
+    fy = FLIP_Y ? -1 : 1
+    hexd = "M" * join((@sprintf("%.2f,%.2f", vx[m] * s, fy * vy[m] * s) for m in 1:6), " L") * " Z"
+    println(io, """<defs><path id="h" d="$hexd"/></defs>""")
     for c in 1:k
         println(io, """<g fill="$(colors[c])" stroke="$(colors[c])" stroke-width="0.5" stroke-linejoin="round">""")
         for i in findall(==(c), labels)
-            cx, cy = tx(coords[i, 1]), ty(coords[i, 2])
-            pts = join((@sprintf("%.1f,%.1f", cx + vx[m] * s, cy + (FLIP_Y ? -1 : 1) * vy[m] * s) for m in 1:6), " ")
-            println(io, """<polygon points="$pts"/>""")
+            @printf(io, "<use xlink:href=\"#h\" x=\"%.1f\" y=\"%.1f\"/>\n", tx(coords[i, 1]), ty(coords[i, 2]))
         end
         println(io, "</g>")
     end
