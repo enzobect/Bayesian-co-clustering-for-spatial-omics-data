@@ -75,6 +75,15 @@ function relabel_draws(labels::AbstractMatrix{<:Integer}, L::Int; pivot=nothing,
             break
         end
     end
+    if !converged
+        # The last pivot update happened after these permutations were computed.
+        # Recompute them against the pivot that will actually be returned.
+        perms = permutations_to_pivot(labels, piv, L)
+        fill!(freq, 0)
+        @inbounds for s in 1:S, i in 1:n
+            freq[i, perms[labels[i, s], s]] += 1
+        end
+    end
     converged || @warn "Relabelling: the pivot was still changing after $max_iter rounds"
     return (perms=perms, partition=piv, probs=freq ./ S, converged=converged)
 end
