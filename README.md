@@ -1,9 +1,5 @@
 # Bayesian Co-Clustering for Spatial Omics Data
 
-## Context
-
-A group project supervised by [Pr. Sottosanti](https://andreasottosanti.github.io/) from the Bayesian Statistics course of [Pr. Gugliemi](https://guglielmi.faculty.polimi.it/) at Politecnico di Milano during a.y. 2026/2027.
-
 ## Requirement
 
 This project uses the R version 4.6.2 and Julia v1.13.4 programming languages with dependencies. To install all packages for Julia, run file `install_dependencies.jl` from the root:
@@ -19,6 +15,7 @@ To resolve dependencies R package dependencies, run the code from file `install_
 ### How to Configure
 
 The whole configuration is done in the JSON file `config.json` structured in this way:
+
 - `hyper_parameters`: parameters of the statistical model used for the MCMC
   - `R`: number of spot (row) clusters
   - `K`: number of gene (column) clusters
@@ -39,7 +36,7 @@ The whole configuration is done in the JSON file `config.json` structured in thi
   - `n_iter`: total number of iterations done by each Gibbs sampler chain
   - `save_mu_sigma2`: boolean, if true, saves values of block means and variances for each iteration (needed for the relabelled posterior summaries, the trace plots and Moran's I of the residuals over the draws)
   - `use_gpu`: boolean, if true, uses CUDA cores to run the iterations of the Gibbs sampler if available
-  - `init` (optional, `simulation_gpu.jl` only): `"random"` (default, own random labels in every chain) or `"kmeans"` (every chain starts from the same k-means partition of spots and genes; `init_seed` optional). With a common start, chains that still separate point to a multimodal posterior
+  - `init` (optional, `simulation_gpu.jl` only): `"random"` (default, own random labels in every chain), `"kmeans"` (every chain starts from the same k-means partition of spots and genes; `init_seed` optional), `"kmeans_per_chain"` (chain r starts from its own k-means partition, seed `init_seed + r - 1`) or `"kmeans_seeds"` (chain r starts from the k-means partition with seed `init_seeds[r]`; `init_seeds` is a list, or an object with one list per β such as `{"2": [...], "10": [...]}`, written by `run_multistart.ps1`). The k-means seed of every chain is saved in its history file (`init_seed`) and appears in the `log_posterior.jl` tables. With a common start, chains that still separate point to a multimodal posterior; with different k-means starts, chains that meet are a convergence test
 - `postprocessing`: post-processing configuration
   - `burn_in_frac`: fraction (between 0 and 1) of first Gibbs sampler iterations to discard
   - `thin`: keeping every `thin`-th iterations
@@ -80,6 +77,22 @@ powershell -ExecutionPolicy Bypass -File .\run_experiments.ps1 -SkipDone   # onl
 | `exp3_spot_R30.json` | + R = 30, β = 2, 10, 33 | is the number of spot clusters still at the cap? |
 | `exp4_spot_kmeans_b5_20.json` | as exp2, β = 5, 20 | completes the β series from the k-means start |
 | `exp5_spot_R30_kmeans.json` | as exp3 with `init = "kmeans"` | R = 30 from the k-means start: still every cluster used, better mode than exp3? |
+| `exp6_spot_kmeans_per_chain.json` | as exp2 with `init = "kmeans_per_chain"`, 6000 iterations, thin 20 | chains started from different k-means partitions: do they converge to the same mode? |
+| `exp7_spot_random_long.json` | as exp1, β = 2, 10, 10000 iterations, thin 30 | do randomly started chains ever reach the k-means mode? |
+| `exp8_best_starts.json` | written by `run_multistart.ps1`: as exp6, β = 2, 10, from the 4 best of 32 k-means starts (`init = "kmeans_seeds"`) | a better mode than exp2 and exp6? do the best starts end in the same mode? |
+
+The convergence tests (exp6, exp7, then the log-posterior of every R = 20 run) in one command, about 5-6 h:
+
+```
+powershell -ExecutionPolicy Bypass -File .\run_convergence_tests.ps1
+```
+
+Multi-start, about 2.5 h. It runs 32 k-means starts (seeds 20261219-20261250) at β = 2 and 10 for 1000 iterations each (`configs/screening_kmeans_starts.json`, sampler only) and ranks them by log-posterior. For each β it writes the best 4 into `configs/exp8_best_starts.json`, runs that config in full (6000 iterations and all the post-processing) and compares the log-posterior of exp2, exp6 and exp8. Steps already done are skipped. The screening config is not named `exp*`, so `run_experiments.ps1` never runs it in full.
+
+```
+powershell -ExecutionPolicy Bypass -File .\run_multistart.ps1
+powershell -ExecutionPolicy Bypass -File .\run_multistart.ps1 -Best 4 -Threads 4
+```
 
 The single steps, in the same order. Every command starts from the repository root, moves into the script's folder (the scripts read `../config.json`), runs it and comes back (`-t` = number of Julia threads). They work as they are in PowerShell and bash:
 
@@ -98,7 +111,7 @@ Without an argument, `colormap.jl` and `caterpillar.jl` ask which history file(s
 
 | Output | Content |
 |---|---|
-| `salso.svg`, `relabel.svg` | spot partitions: SALSO and relabelling (alternative to SALSO) |
+| `salso.svg`, `relabel.svg` | spot partitions: SALSO and relabelling (alternative to SALSO). To save OneDrive space, the maps of the runs up to 21/12/2026 are compressed in `maps_svg.zip` in each figures folder |
 | `bicluster_posterior.csv`, `block_means.png` | relabelled posterior mean, sd, 95% interval of $\mu_{rk}$, $\sigma^2_{rk}$ for every bicluster (+ horseshoe shrinkage weight) |
 | `spot_cluster_contrasts.csv` | posterior of $\mu_{ak}-\mu_{bk}$ for every pair of spot clusters and every gene cluster |
 | `block_statistics.csv`, `block_qq.png` | empirical block statistics on the final partition, with skewness / excess kurtosis and QQ plots (normality check) |

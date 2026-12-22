@@ -100,7 +100,7 @@ function load_run_info(path::AbstractString)
     jldopen(path, "r") do f
         get_key(k) = haskey(f, k) ? f[k] : missing
         return (beta=get_key("beta"), seed=get_key("seed"), replicate=get_key("replicate"),
-            preprocessing=get_key("preprocessing"))
+            preprocessing=get_key("preprocessing"), init_seed=get_key("init_seed"))
     end
 end
 

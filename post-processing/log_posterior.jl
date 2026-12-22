@@ -154,7 +154,8 @@ function chain_log_posterior(path, source, y, graph, hp_cfg)
                 lpz = sum(logπ[Int(k)] for k in s.z)
                 ll = has_params ? log_likelihood_at(S1, S2, n, s.μ, s.σ2) : missing
                 rows[idx] = (source=source, file=splitext(basename(path))[1], beta=β, R=R,
-                    replicate=ismissing(info.replicate) ? 0 : Int(info.replicate), iteration=its[idx],
+                    replicate=ismissing(info.replicate) ? 0 : Int(info.replicate),
+                    init_seed=ismissing(info.init_seed) ? missing : Int(info.init_seed), iteration=its[idx],
                     spot_clusters=length(unique(s.w)), gene_clusters=length(unique(s.z)),
                     log_marginal_lik=lml, same_label_pairs=pairs, log_potts=β * pairs,
                     log_prior_z=lpz, log_posterior=lml + β * pairs + lpz, loglik_sampled=ll)
@@ -170,7 +171,7 @@ end
 # Summary and plot
 # ---------------------------------------------------------------------------
 function summarise(df::DataFrame)
-    sm = combine(groupby(df, [:source, :file, :beta, :R, :replicate])) do g
+    sm = combine(groupby(df, [:source, :file, :beta, :R, :replicate, :init_seed])) do g
         T = maximum(g.iteration)
         post = g[g.iteration.>floor(Int, BURN_IN_FRAC * T), :]
         (n_after_burn_in=nrow(post),
